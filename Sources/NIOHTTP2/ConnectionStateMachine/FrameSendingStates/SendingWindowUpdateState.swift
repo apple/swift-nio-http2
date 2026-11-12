@@ -28,7 +28,20 @@ extension SendingWindowUpdateState {
             // This is an update for the connection. We police the errors here.
             do {
                 try self.inboundFlowControlWindow.windowUpdate(by: increment)
-                return StateMachineResultWithEffect(result: .succeed, effect: nil)
+                // Report the new connection window size to the inbound
+                // window manager, which needs to know the increment has been
+                // sent so it stops counting it as unsent credit. This is an
+                // internal notification only: unlike stream window updates,
+                // sending a connection window update has never fired a
+                // NIOHTTP2WindowUpdatedEvent, and starting to do so would
+                // loop handlers that write a window update in response to
+                // one.
+                return StateMachineResultWithEffect(
+                    result: .succeed,
+                    effect: .connectionWindowUpdateSent(
+                        remoteConnectionWindowSize: Int(self.inboundFlowControlWindow)
+                    )
+                )
             } catch let error where error is NIOHTTP2Errors.InvalidFlowControlWindowSize {
                 return StateMachineResultWithEffect(
                     result: .connectionError(underlyingError: error, type: .flowControlError),

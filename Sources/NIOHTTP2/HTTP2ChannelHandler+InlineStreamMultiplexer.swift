@@ -91,6 +91,10 @@ extension InlineStreamMultiplexer: HTTP2InboundStreamMultiplexer {
         self._commonStreamMultiplexer.initialStreamWindowChanged(event: event)
     }
 
+    func connectionWindowUpdateSent(inboundWindowSize: Int) {
+        self.newConnectionWindowSize(newSize: inboundWindowSize)
+    }
+
     private func newConnectionWindowSize(newSize: Int) {
         guard let increment = self._commonStreamMultiplexer.newConnectionWindowSize(newSize) else {
             return

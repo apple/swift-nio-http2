@@ -33,6 +33,12 @@ class InboundWindowManagerTests: XCTestCase {
     func testNewWindowSizeWhenNewSizeIsLessThanOrEqualHalfTarget() {
         var windowManager = InboundWindowManager(targetSize: 10)
         XCTAssertEqual(windowManager.newWindowSize(0), 10)
+        // The increment has not been sent yet, so it still counts towards
+        // the window and must not be granted again.
+        XCTAssertNil(windowManager.newWindowSize(0))
+        // Once it is sent the reported size includes it, and consuming half
+        // of it makes another increment due.
+        XCTAssertNil(windowManager.newWindowSize(10))
         XCTAssertEqual(windowManager.newWindowSize(5), 5)
     }
 
@@ -58,8 +64,17 @@ class InboundWindowManagerTests: XCTestCase {
         // size is 8 (last size 2, buffered 6); no need to increment.
         XCTAssertNil(windowManager.bufferedFrameEmitted(size: 2))
 
-        // Emit another 5 bytes: we're down to 3 (last size 2, buffered 1); we need to increment.
-        XCTAssertEqual(windowManager.bufferedFrameEmitted(size: 5), 7)
+        // Emit another 5 bytes: we're down to 3 (last size 2, buffered 1),
+        // but the increment of 7 emitted above has not been sent yet and
+        // already covers this, so no further increment is due.
+        XCTAssertNil(windowManager.bufferedFrameEmitted(size: 5))
+
+        // Once that increment is sent the reported size includes it. The
+        // effective size is then 10 (last size 9, buffered 1).
+        XCTAssertNil(windowManager.newWindowSize(9))
+
+        // Consuming down to 2 (with 1 still buffered) makes an increment due again.
+        XCTAssertEqual(windowManager.newWindowSize(2), 7)
     }
 
     func testInitialWindowSizeChanged() {

@@ -42,6 +42,10 @@ class InboundEventBuffer {
         self.buffer.append(.initialStreamWindowChanged(event))
     }
 
+    func pendingConnectionWindowUpdateSent(inboundWindowSize: Int) {
+        self.buffer.append(.connectionWindowUpdateSent(inboundWindowSize: inboundWindowSize))
+    }
+
     /// Wraps user event types.
     ///
     /// This allows us to buffer and pass around the events without making use of an existential.
@@ -50,6 +54,8 @@ class InboundEventBuffer {
         case streamClosed(StreamClosedEvent)
         case streamWindowUpdated(NIOHTTP2WindowUpdatedEvent)
         case initialStreamWindowChanged(NIOHTTP2BulkStreamWindowChangeEvent)
+        /// Internal only, never fired as a user event.
+        case connectionWindowUpdateSent(inboundWindowSize: Int)
     }
 }
 
@@ -78,6 +84,14 @@ extension InboundEventBuffer: Sequence {
             }
         }
     }
+}
+
+/// Internal event fired down the pipeline to the legacy stream multiplexer
+/// when a connection WINDOW_UPDATE has been sent, so its inbound window
+/// manager can stop counting the increment as unsent credit. The multiplexer
+/// consumes it and does not forward it.
+internal struct ConnectionWindowUpdateSentEvent {
+    var inboundWindowSize: Int
 }
 
 // MARK:- CustomStringConvertible conformance
