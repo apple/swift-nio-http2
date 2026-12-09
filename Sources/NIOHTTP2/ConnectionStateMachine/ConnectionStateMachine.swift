@@ -1381,8 +1381,9 @@ extension HTTP2ConnectionStateMachine {
             )
 
         case .fullyQuiesced(var state):
-            // Receiving a PUSH_PROMISE as a server is a protocol error.
-            if state.role == .server {
+            switch state.role {
+            case .server:
+                // Receiving a PUSH_PROMISE as a server is a protocol error.
                 return .init(
                     result: .connectionError(
                         underlyingError: NIOHTTP2Errors.pushInViolationOfSetting(),
@@ -1390,14 +1391,15 @@ extension HTTP2ConnectionStateMachine {
                     ),
                     effect: nil
                 )
-            }
 
-            // We are a client. The server's PUSH_PROMISE may have been in flight when we reset the parent stream, so we
-            // ignore it.
-            return self.avoidingStateMachineCoW { newState in
-                let result = state.receiveFrame()
-                newState = .fullyQuiesced(state)
-                return result
+            case .client:
+                // We are a client. The server's PUSH_PROMISE may have been in flight when we reset the parent stream,
+                // so we ignore it.
+                return self.avoidingStateMachineCoW { newState in
+                    let result = state.receiveFrame()
+                    newState = .fullyQuiesced(state)
+                    return result
+                }
             }
 
         case .modifying:
