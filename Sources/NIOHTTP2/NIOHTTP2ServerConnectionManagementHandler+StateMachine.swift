@@ -151,9 +151,8 @@ extension NIOHTTP2ServerConnectionManagementHandler {
                     }
                 } else {
                     onPingAck = .none
+                    self.state = .closing(state)
                 }
-
-                self.state = .closing(state)
 
             case .active, .closed:
                 onPingAck = .none
