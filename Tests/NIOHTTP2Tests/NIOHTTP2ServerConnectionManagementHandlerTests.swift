@@ -212,7 +212,7 @@ struct NIOHTTP2ServerConnectionManagementHandlerTests {
             )
         )
 
-        // The stream should still be open.
+        // The connection should still be open.
         #expect(connection.channel.isActive)
 
         // The grace period should be measured from the first GOAWAY. Therefore, the connection should forcefully close
@@ -414,7 +414,7 @@ extension NIOHTTP2ServerConnectionManagementHandlerTests {
             expectedSecondGOAWAYStreamID: HTTP2StreamID
         )
 
-        // Do not respond to the PING received from the server.
+        /// Do not respond to the PING received from the server.
         case disable
     }
 
