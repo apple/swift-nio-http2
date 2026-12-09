@@ -473,7 +473,7 @@ struct HTTP2ConnectionStateMachine {
         var ignoredFrames = 0
 
         /// The maximum number of inbound frames we will ignore before emitting a connection error.
-        static let maximumIgnoredFrames = 200
+        static var maximumIgnoredFrames: Int { 200 }
 
         var localSupportsExtendedConnect: Bool {
             false
