@@ -1863,7 +1863,8 @@ extension HTTP2ConnectionStateMachine {
                 return result
             }
 
-        default:
+        case .active, .idle, .prefaceSent, .prefaceReceived, .remotelyQuiesced, .locallyQuiesced, .bothQuiescing,
+            .quiescingPrefaceSent, .quiescingPrefaceReceived, .modifying:
             return .init(result: .ignoreFrame, effect: .none)
         }
     }
