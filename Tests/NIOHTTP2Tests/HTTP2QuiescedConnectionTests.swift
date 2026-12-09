@@ -185,7 +185,7 @@ struct HTTP2QuiescedConnectionTests {
 
         // The fully quiesced server ignores as many in-flight frames as a well-behaved peer could have sent...
         let windowUpdate = HTTP2Frame(streamID: 1, payload: .windowUpdate(windowSizeIncrement: 1))
-        for _ in 0..<HTTP2ConnectionStateMachine.maximumIgnoredFramesWhenFullyQuiesced {
+        for _ in 0..<200 {
             self.client.write(windowUpdate, promise: nil)
         }
         self.client.flush()

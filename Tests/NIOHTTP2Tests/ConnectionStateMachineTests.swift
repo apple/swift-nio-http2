@@ -7854,7 +7854,7 @@ class ConnectionStateMachineTests: XCTestCase {
             { self.server.receiveOrigin(origins: []) },
         ]
 
-        for index in 0..<HTTP2ConnectionStateMachine.maximumIgnoredFramesWhenFullyQuiesced {
+        for index in 0..<200 {
             assertIgnored(inFlightFrames[index % inFlightFrames.count]())
         }
 
@@ -7872,7 +7872,7 @@ class ConnectionStateMachineTests: XCTestCase {
         self.quiesceServerLeavingSettingsUnacknowledged()
 
         // Consume all but one of the maximum allowed ignored frames.
-        for _ in 1..<HTTP2ConnectionStateMachine.maximumIgnoredFramesWhenFullyQuiesced {
+        for _ in 1..<200 {
             assertIgnored(self.server.receivePriority())
         }
 
@@ -7899,7 +7899,7 @@ class ConnectionStateMachineTests: XCTestCase {
     func testIgnoredFramesAreNotLimitedBeforeFullyQuiesced() {
         self.exchangePreamble()
 
-        for _ in 0...HTTP2ConnectionStateMachine.maximumIgnoredFramesWhenFullyQuiesced {
+        for _ in 0...200 {
             assertIgnored(self.server.receiveAlternativeService(origin: nil, field: nil))
         }
     }
