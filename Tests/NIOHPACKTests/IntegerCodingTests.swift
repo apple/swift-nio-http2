@@ -149,6 +149,9 @@ class IntegerCodingTests: XCTestCase {
 
         XCTAssertEqual(try decodeInteger(from: [0b00101010], prefix: 8), 42)
 
+        // Int32.max (2^31 - 1) requires 5 continuation bytes with prefix 5 (shift reaches 28 on the final byte)
+        XCTAssertEqual(try decodeInteger(from: [0x1F, 0xE0, 0xFF, 0xFF, 0xFF, 0x07], prefix: 5), Int(Int32.max))
+
         // Now some larger numbers:
         #if !os(watchOS)
         XCTAssertEqual(

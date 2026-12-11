@@ -126,7 +126,8 @@ func decodeInteger(from bytes: ByteBufferView, prefix: Int) throws -> DecodedInt
 
         // Unchecked is fine, there's no chance of it overflowing given the possible values of 'Int.bitWidth'.
         shift &+= 7
-        if shift >= Int.bitWidth {
+        let hasMoreBytes = byte & continuationMask == continuationMask
+        if hasMoreBytes && shift >= Int.bitWidth {
             throw NIOHPACKErrors.UnrepresentableInteger()
         }
 
