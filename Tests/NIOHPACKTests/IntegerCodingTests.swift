@@ -217,6 +217,17 @@ class IntegerCodingTests: XCTestCase {
         }
     }
 
+    func testIntegerDecodingSignBitDoesNotOverflow() throws {
+        // A final byte at shift == 63 (1 &<< 63 == Int.min) must throw rather than decoding a negative Int.
+        for `prefix` in 1...8 {
+            XCTAssertThrowsError(
+                try decodeInteger(from: [255, 128, 128, 128, 128, 128, 128, 128, 128, 128, 1], prefix: prefix)
+            ) { error in
+                XCTAssert(error is NIOHPACKErrors.UnrepresentableInteger)
+            }
+        }
+    }
+
     func testIntegerDecodingEmptyInput() throws {
         for `prefix` in 1...8 {
             XCTAssertThrowsError(try decodeInteger(from: [], prefix: prefix)) { error in
