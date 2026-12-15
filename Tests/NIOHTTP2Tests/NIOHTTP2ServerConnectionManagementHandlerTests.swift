@@ -362,6 +362,67 @@ struct NIOHTTP2ServerConnectionManagementHandlerTests {
         try connection.waitUntilClosed()
     }
 
+    @Test("Idle timeout when added to an active channel")
+    func idleTimeoutWhenAddedToActiveChannel() throws {
+        let connection = try Connection(maxIdleTime: .minutes(1), addHandler: .afterActivation)
+
+        // Hit the max idle time.
+        connection.advanceTime(by: .minutes(1))
+
+        // Follow the graceful shutdown flow.
+        try self.testGracefulShutdown(
+            connection: connection,
+            pingAckConfiguration: .enable(expectedSecondGOAWAYStreamID: 0)
+        )
+
+        // The connection should have closed because no streams were open.
+        try connection.waitUntilClosed()
+    }
+
+    @Test("Max age when added to an active channel")
+    func maxAgeWhenAddedToActiveChannel() throws {
+        let connection = try Connection(maxAge: .minutes(1), addHandler: .afterActivation)
+
+        // Open a stream so that the connection isn't idle.
+        connection.streamOpened(1)
+
+        // Run to the max age and follow the graceful shutdown flow.
+        connection.advanceTime(by: .minutes(1))
+        try self.testGracefulShutdown(
+            connection: connection,
+            pingAckConfiguration: .enable(expectedSecondGOAWAYStreamID: 1)
+        )
+
+        // Closing the only open stream should close the connection.
+        connection.streamClosed(1)
+        try connection.waitUntilClosed()
+    }
+
+    @Test("Keepalive when added to an active channel")
+    func keepaliveWhenAddedToActiveChannel() throws {
+        let connection = try Connection(
+            keepaliveConfiguration: .init(
+                pingInterval: .minutes(5),
+                ackTimeout: .seconds(5)
+            ),
+            addHandler: .afterActivation
+        )
+
+        // Wait for the keep alive timer to fire which should cause the server to send a keep alive PING.
+        connection.advanceTime(by: .minutes(5))
+        let frame = try #require(try connection.readFrame())
+        #expect(frame.streamID == .rootStream)
+        let (data, ack) = try #require(frame.payload.ping)
+        #expect(!ack)
+
+        // Send the PING ACK.
+        try connection.ping(data: data, ack: true)
+
+        // Run past the timeout, nothing should happen.
+        connection.advanceTime(by: .seconds(5))
+        #expect(try connection.readFrame() == nil)
+    }
+
     @Test("Doesn't close on error")
     func doesNotCloseOnError() throws {
         let connection = try Connection(maxIdleTime: .minutes(1))
@@ -479,7 +540,8 @@ extension NIOHTTP2ServerConnectionManagementHandlerTests {
             maxIdleTime: TimeAmount? = nil,
             maxAge: TimeAmount? = nil,
             maxGraceTime: TimeAmount? = nil,
-            keepaliveConfiguration: NIOHTTP2ServerConnectionManagementHandler.Configuration.Keepalive? = nil
+            keepaliveConfiguration: NIOHTTP2ServerConnectionManagementHandler.Configuration.Keepalive? = nil,
+            addHandler: HandlerAddition = .beforeActivation
         ) throws {
             let loop = EmbeddedEventLoop()
             let handler = NIOHTTP2ServerConnectionManagementHandler(
@@ -493,7 +555,25 @@ extension NIOHTTP2ServerConnectionManagementHandlerTests {
             )
 
             self.streamDelegate = handler.http2StreamDelegate
-            self.channel = EmbeddedChannel(handler: handler, loop: loop)
+
+            switch addHandler {
+            case .beforeActivation:
+                self.channel = EmbeddedChannel(handler: handler, loop: loop)
+
+            case .afterActivation:
+                self.channel = EmbeddedChannel(loop: loop)
+                try self.channel.connect(to: SocketAddress(ipAddress: "127.0.0.1", port: 0)).wait()
+                try self.channel.pipeline.syncOperations.addHandler(handler)
+            }
+        }
+
+        /// When the handler is added to the channel.
+        enum HandlerAddition {
+            /// Before the channel is active. Use ``Connection/activate()`` to activate it.
+            case beforeActivation
+
+            /// After the channel is active and 'channelActive' has been fired.
+            case afterActivation
         }
 
         func activate() throws {
