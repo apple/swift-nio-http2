@@ -258,6 +258,10 @@ public final class NIOHTTP2ServerConnectionManagementHandler: ChannelDuplexHandl
     public func handlerAdded(context: ChannelHandlerContext) {
         context.eventLoop.preconditionInEventLoop()
         self.context = context
+
+        if context.channel.isActive {
+            self.startTimersIfNecessary()
+        }
     }
 
     public func handlerRemoved(context: ChannelHandlerContext) {
@@ -265,10 +269,14 @@ public final class NIOHTTP2ServerConnectionManagementHandler: ChannelDuplexHandl
     }
 
     public func channelActive(context: ChannelHandlerContext) {
-        self.maxAgeTimerHandler?.start()
-        self.maxIdleTimerHandler?.start()
-        self.keepaliveTimerHandler?.start()
+        self.startTimersIfNecessary()
         context.fireChannelActive()
+    }
+
+    private func startTimersIfNecessary() {
+        self.maxAgeTimerHandler?.startIfNeverStarted()
+        self.maxIdleTimerHandler?.startIfNeverStarted()
+        self.keepaliveTimerHandler?.startIfNeverStarted()
     }
 
     public func channelInactive(context: ChannelHandlerContext) {
