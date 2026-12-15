@@ -64,4 +64,13 @@ struct Timer<Handler: NIOScheduledCallbackHandler>: Sendable where Handler: Send
         // Only throws if the event loop is shutting down, so we'll just swallow the error here.
         self.scheduledCallback = try? self.eventLoop.scheduleCallback(in: self.duration, handler: self.handler)
     }
+
+    /// Start the timer, unless it has already been started.
+    mutating func startIfNeverStarted() {
+        guard self.scheduledCallback == nil else {
+            return
+        }
+
+        self.start()
+    }
 }
