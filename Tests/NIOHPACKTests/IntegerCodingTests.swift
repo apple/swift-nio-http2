@@ -185,7 +185,8 @@ class IntegerCodingTests: XCTestCase {
     }
 
     func testIntegerDecodingMultiplicationDoesNotOverflow() throws {
-        // Zeros with continuation bits (e.g. 128) to increase the shift value (to 9 * 7 = 63), and then multiply by 127.
+        // Nine continuation bytes advance `shift` to 63 (`Int.bitWidth - 1` on 64-bit), which is
+        // rejected before the final `127` is read; on 32-bit platforms this is rejected earlier.
         for `prefix` in 1...8 {
             XCTAssertThrowsError(
                 try decodeInteger(from: [255, 128, 128, 128, 128, 128, 128, 128, 128, 128, 127], prefix: prefix)
