@@ -111,7 +111,7 @@ func decodeInteger(from bytes: ByteBufferView, prefix: Int) throws -> DecodedInt
 
         let value = Int(byte & valueMask)
 
-        // The shift cannot overflow: the value of 'shift' is strictly less than 'Int.bitWidth'.
+        // The shift cannot overflow or set the sign bit: 'shift' is strictly less than 'Int.bitWidth - 1'.
         let (multiplicationResult, multiplicationOverflowed) = value.multipliedReportingOverflow(by: (1 &<< shift))
         if multiplicationOverflowed {
             throw NIOHPACKErrors.UnrepresentableInteger()
@@ -126,7 +126,10 @@ func decodeInteger(from bytes: ByteBufferView, prefix: Int) throws -> DecodedInt
 
         // Unchecked is fine, there's no chance of it overflowing given the possible values of 'Int.bitWidth'.
         shift &+= 7
-        if shift >= Int.bitWidth {
+        // The next byte would be at `shift`. At `Int.bitWidth - 1` or above it can only set
+        // the sign bit or overflow, so we refuse to read it.
+        let hasMoreBytes = byte & continuationMask == continuationMask
+        if hasMoreBytes && shift >= Int.bitWidth - 1 {
             throw NIOHPACKErrors.UnrepresentableInteger()
         }
 
