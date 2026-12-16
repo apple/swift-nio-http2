@@ -937,6 +937,8 @@ extension NIOHTTP2Handler.InboundStreamMultiplexer {
             self.streamWindowUpdated(event: event)
         case .streamClosed(let event):
             self.streamClosed(event: event)
+        case .connectionWindowUpdateSent(let inboundWindowSize):
+            self.connectionWindowUpdateSent(inboundWindowSize: inboundWindowSize)
         }
     }
 }
@@ -1223,6 +1225,10 @@ extension NIOHTTP2Handler {
                     )
                 )
             }
+        case .connectionWindowUpdateSent(let remoteConnectionWindowSize):
+            self.inboundEventBuffer.pendingConnectionWindowUpdateSent(
+                inboundWindowSize: remoteConnectionWindowSize
+            )
         case .streamCreatedAndClosed(let cAndCData):
             self.outboundBuffer.streamCreated(cAndCData.streamID, initialWindowSize: 0)
             let droppedPromises = self.outboundBuffer.streamClosed(cAndCData.streamID)

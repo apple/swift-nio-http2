@@ -94,6 +94,11 @@ public final class HTTP2StreamMultiplexer: ChannelInboundHandler, ChannelOutboun
 
     public func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
         switch event {
+        case let evt as ConnectionWindowUpdateSentEvent:
+            // Internal only: tell the window manager the increment was sent,
+            // and do not forward the event.
+            self.newConnectionWindowSize(newSize: evt.inboundWindowSize, context: context)
+            return
         case let evt as StreamClosedEvent:
             _ = self.commonStreamMultiplexer.streamClosed(event: evt)
         case let evt as NIOHTTP2WindowUpdatedEvent where evt.streamID == .rootStream:
