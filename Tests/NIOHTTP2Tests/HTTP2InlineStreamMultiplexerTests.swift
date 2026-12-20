@@ -2474,6 +2474,139 @@ final class HTTP2InlineStreamMultiplexerTests: XCTestCase {
         XCTAssertNoThrow(try self.channel.finish())
     }
 
+    func testClosingStreamWithBufferedFramesDropsThem() throws {
+        // The peer allows one concurrent stream. The second stream's frames wait in
+        // ConcurrentStreamBuffer; closing that stream must drop them and fail their
+        // write promises instead of sending them once a slot frees up.
+        let streamDelegate = CountingStreamDelegate()
+        let http2Handler = NIOHTTP2Handler(
+            mode: .client,
+            eventLoop: self.channel.eventLoop,
+            streamDelegate: streamDelegate,
+            inboundStreamInitializer: { channel in
+                XCTFail("Must not be called")
+                return channel.eventLoop.makeFailedFuture(MyError())
+            }
+        )
+        XCTAssertNoThrow(try self.channel.pipeline.syncOperations.addHandler(http2Handler))
+        XCTAssertNoThrow(try self.channel.connect(to: SocketAddress(unixDomainSocketPath: "/whatever"), promise: nil))
+
+        // The peer advertises SETTINGS_MAX_CONCURRENT_STREAMS = 1.
+        let peerSettings = HTTP2Frame(
+            streamID: .rootStream,
+            payload: .settings(.settings([HTTP2Setting(parameter: .maxConcurrentStreams, value: 1)]))
+        )
+        XCTAssertNoThrow(try self.channel.writeInbound(peerSettings.encode()))
+        let settingsAck = HTTP2Frame(streamID: .rootStream, payload: .settings(.ack))
+        XCTAssertNoThrow(try self.channel.writeInbound(settingsAck.encode()))
+
+        // Decode everything we write to the wire from here on.
+        var frameDecoder = HTTP2FrameDecoder(
+            allocator: self.channel.allocator,
+            expectClientMagic: true,
+            maximumSequentialContinuationFrames: 5
+        )
+        func drainSentFrames() throws -> [HTTP2Frame] {
+            var frames: [HTTP2Frame] = []
+            while let data = try self.channel.readOutbound(as: IOData.self) {
+                guard case .byteBuffer(let buffer) = data else {
+                    XCTFail("Unexpected outbound data type")
+                    continue
+                }
+                frameDecoder.append(bytes: buffer)
+                while let (frame, _) = try frameDecoder.nextFrame() {
+                    frames.append(frame)
+                }
+            }
+            return frames
+        }
+
+        let multiplexer = try http2Handler.multiplexer.wait()
+        func makeStream() throws -> Channel {
+            let promise = self.channel.eventLoop.makePromise(of: Channel.self)
+            multiplexer.createStreamChannel(promise: promise) { channel in
+                channel.eventLoop.makeSucceededVoidFuture()
+            }
+            self.channel.embeddedEventLoop.run()
+            return try promise.futureResult.wait()
+        }
+
+        // The first stream takes the only slot.
+        let firstChannel = try makeStream()
+        let firstWriteResult = NIOLockedValueBox<Result<Void, Error>?>(nil)
+        firstChannel.writeAndFlush(
+            HTTP2Frame.FramePayload.headers(.init(headers: .basicRequestValues, endStream: true))
+        ).whenComplete { result in
+            firstWriteResult.withLockedValue { $0 = result }
+        }
+        self.channel.embeddedEventLoop.run()
+        XCTAssertNoThrow(try firstWriteResult.withLockedValue { try $0?.get() })
+        XCTAssertEqual(streamDelegate.created, 1)
+
+        // The second stream is buffered: its write promises stay pending.
+        let secondChannel = try makeStream()
+        let secondHeadersResult = NIOLockedValueBox<Result<Void, Error>?>(nil)
+        let secondDataResult = NIOLockedValueBox<Result<Void, Error>?>(nil)
+        secondChannel.write(
+            HTTP2Frame.FramePayload.headers(.init(headers: .basicRequestValues, endStream: false))
+        ).whenComplete { result in
+            secondHeadersResult.withLockedValue { $0 = result }
+        }
+        secondChannel.writeAndFlush(
+            HTTP2Frame.FramePayload.data(.init(data: .byteBuffer(ByteBuffer(string: "hello")), endStream: true))
+        ).whenComplete { result in
+            secondDataResult.withLockedValue { $0 = result }
+        }
+        self.channel.embeddedEventLoop.run()
+        XCTAssertNil(secondHeadersResult.withLockedValue { $0 })
+        XCTAssertNil(secondDataResult.withLockedValue { $0 })
+
+        let sentBeforeClose = try drainSentFrames()
+        XCTAssertEqual(
+            sentBeforeClose.filter { $0.streamID == HTTP2StreamID(3) }.count,
+            0,
+            "Buffered stream must not reach the wire"
+        )
+
+        // Closing the buffered stream drops its frames and fails their promises.
+        let secondCloseResult = NIOLockedValueBox<Result<Void, Error>?>(nil)
+        secondChannel.close().whenComplete { result in
+            secondCloseResult.withLockedValue { $0 = result }
+        }
+        self.channel.embeddedEventLoop.run()
+        XCTAssertNoThrow(try secondCloseResult.withLockedValue { try $0?.get() })
+        for resultBox in [secondHeadersResult, secondDataResult] {
+            switch try XCTUnwrap(resultBox.withLockedValue { $0 }) {
+            case .success:
+                XCTFail("Buffered write must fail when the stream is closed")
+            case .failure(let error):
+                XCTAssertEqual(
+                    error as? NIOHTTP2Errors.StreamClosed,
+                    NIOHTTP2Errors.streamClosed(streamID: HTTP2StreamID(3), errorCode: .cancel)
+                )
+            }
+        }
+        // The stream never reached the network, so the delegate hears nothing about it.
+        XCTAssertEqual(streamDelegate.created, 1)
+        XCTAssertEqual(streamDelegate.closed, 0)
+
+        // Closing the first stream frees the slot. The abandoned stream's frames
+        // must still not be sent.
+        firstChannel.close(promise: nil)
+        self.channel.embeddedEventLoop.run()
+        let sentAfterClose = try drainSentFrames()
+        XCTAssertEqual(
+            sentAfterClose.filter { $0.streamID == HTTP2StreamID(3) }.count,
+            0,
+            "Closed buffered stream must never reach the wire"
+        )
+        XCTAssertEqual(streamDelegate.created, 1)
+        XCTAssertEqual(streamDelegate.closed, 1)
+        XCTAssertEqual(streamDelegate.open, 0)
+
+        XCTAssertNoThrow(try self.channel.finish())
+    }
+
     // MARK: - Connection vs Stream Target Window Size Tests
 
     func testConnectionWindowUpdateUsesConnectionTargetWindowSize() throws {
