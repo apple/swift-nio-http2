@@ -16,73 +16,73 @@ import NIOCore
 
 public protocol NIOHPACKError: Error, Equatable {}
 
-/// Errors raised by NIOHPACK while encoding/decoding data.
+/// Errors that `NIOHPACK` throws while encoding or decoding header blocks.
 public enum NIOHPACKErrors: Sendable {
-    /// An indexed header referenced an index that doesn't exist in our
-    /// header tables.
+    /// An error indicating that an indexed header referenced an index outside the header tables.
     public struct InvalidHeaderIndex: NIOHPACKError {
         /// The offending index.
         public let suppliedIndex: Int
 
-        /// The highest index we have available.
+        /// The highest available index.
         public let availableIndex: Int
     }
 
-    /// A header block indicated an indexed header with no accompanying
-    /// value, but the index referenced an entry with no value of its own
-    /// e.g. one of the many valueless items in the static header table.
+    /// An error indicating that a header block referenced a valueless entry in the static header table.
+    ///
+    /// Occurs when an indexed header with no accompanying value points to an entry that has no value
+    /// of its own --- for example, one of the valueless entries in the static header table.
     public struct IndexedHeaderWithNoValue: NIOHPACKError {
         /// The offending index.
         public let index: Int
     }
 
-    /// An encoded string contained an invalid length that extended
-    /// beyond its frame's payload size.
+    /// An error indicating that an encoded string length exceeds the frame's payload size.
     public struct StringLengthBeyondPayloadSize: NIOHPACKError {
         /// The length supplied.
         public let length: Int
 
-        /// The available number of bytes.
+        /// The number of available bytes.
         public let available: Int
     }
 
-    /// Decoded string data could not be parsed as valid UTF-8.
+    /// An error indicating that decoded string bytes aren't valid UTF-8.
     public struct InvalidUTF8Data: NIOHPACKError {
         /// The offending bytes.
         public let bytes: ByteBuffer
     }
 
-    /// The start byte of a header did not match any format allowed by
-    /// the HPACK specification.
+    /// An error indicating that a header's start byte doesn't match any format allowed by HPACK.
     public struct InvalidHeaderStartByte: NIOHPACKError {
         /// The offending byte.
         public let byte: UInt8
     }
 
-    /// A dynamic table size update specified an invalid size.
+    /// An error indicating that a dynamic table size update specified an invalid size.
     public struct InvalidDynamicTableSize: NIOHPACKError {
         /// The offending size.
         public let requestedSize: Int
 
-        /// The actual maximum size that was set by the protocol.
+        /// The maximum size set by the protocol.
         public let allowedSize: Int
     }
 
-    /// A dynamic table size update was found outside its allowed place.
-    /// They may only be included at the start of a header block.
+    /// An error indicating that a dynamic table size update appeared after the start of a header block.
+    ///
+    /// Dynamic table size updates are valid only at the start of a header block.
     public struct IllegalDynamicTableSizeChange: NIOHPACKError {}
-    /// A new header could not be added to the dynamic table. Usually
-    /// this means the header itself is larger than the current
-    /// dynamic table size.
+
+    /// An error indicating that a header couldn't be added to the dynamic table.
+    ///
+    /// Usually occurs because the header is larger than the dynamic table's maximum size.
     public struct FailedToAddIndexedHeader<Name: Collection & Sendable, Value: Collection & Sendable>: NIOHPACKError
     where Name.Element == UInt8, Value.Element == UInt8 {
-        /// The table size required to be able to add this header to the table.
+        /// The table size required to add this header to the table.
         public let bytesNeeded: Int
 
-        /// The name of the header that could not be written.
+        /// The name of the header that couldn't be written.
         public let name: Name
 
-        /// The value of the header that could not be written.
+        /// The value of the header that couldn't be written.
         public let value: Value
 
         public static func == (
@@ -96,33 +96,33 @@ public enum NIOHPACKErrors: Sendable {
         }
     }
 
-    /// Ran out of input bytes while decoding.
+    /// An error indicating that the decoder ran out of input bytes while decoding.
     public struct InsufficientInput: NIOHPACKError {}
 
-    /// HPACK encoder asked to begin a new header block while partway through encoding
-    /// another block.
+    /// An error indicating that the encoder tried to start a new header block while already encoding one.
     public struct EncoderAlreadyActive: NIOHPACKError {}
 
-    /// HPACK encoder asked to append a header without first calling `beginEncoding(allocator:)`.
+    /// An error indicating that the encoder tried to append a header before starting a header block.
+    ///
+    /// Call `beginEncoding(allocator:)` before appending headers.
     public struct EncoderNotStarted: NIOHPACKError {}
 
-    /// HPACK decoder asked to decode an indexed header with index zero.
+    /// An error indicating that the decoder received an indexed header with index zero.
     public struct ZeroHeaderIndex: NIOHPACKError {
         public init() {}
     }
 
-    /// HPACK decoder asked to decode a header list that would violate the configured
-    /// max header list size.
+    /// An error indicating that a decoded header list exceeds the configured maximum header list size.
     public struct MaxHeaderListSizeViolation: NIOHPACKError {
         public init() {}
     }
 
-    /// HPACK decoder asked to decode a header field name that was empty.
+    /// An error indicating that the decoder received a header field with an empty name.
     public struct EmptyLiteralHeaderFieldName: NIOHPACKError {
         public init() {}
     }
 
-    /// The integer being decoded is not representable by this implementation.
+    /// An error indicating that a decoded integer isn't representable by this implementation.
     public struct UnrepresentableInteger: NIOHPACKError {
         public init() {}
     }

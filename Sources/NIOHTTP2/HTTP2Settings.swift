@@ -19,24 +19,23 @@ import NIOCore
 /// This is a typealias because we may change this into a custom structure at some stage.
 public typealias HTTP2Settings = [HTTP2Setting]
 
-/// A HTTP/2 settings parameter that allows representing both known and unknown HTTP/2
-/// settings parameters.
+/// An HTTP/2 settings parameter representing either a known or an extension setting.
 public struct HTTP2SettingsParameter: Sendable {
     internal let networkRepresentation: UInt16
 
-    /// Create a ``HTTP2SettingsParameter`` that is not known to NIO.
+    /// Creates an extension settings parameter not predefined by SwiftNIO HTTP/2.
     ///
-    /// If this is a known parameter, use one of the static values.
+    /// For known parameters, use the predefined static properties on ``HTTP2SettingsParameter``.
     public init(extensionSetting: Int) {
         self.networkRepresentation = UInt16(extensionSetting)
     }
 
-    /// Initialize a ``HTTP2SettingsParameter`` from nghttp2's representation.
+    /// Creates a settings parameter from a 32-bit network representation.
     internal init(fromNetwork value: Int32) {
         self.networkRepresentation = UInt16(value)
     }
 
-    /// Initialize a ``HTTP2SettingsParameter`` from a network `UInt16`.
+    /// Creates a settings parameter from a 16-bit payload value.
     internal init(fromPayload value: UInt16) {
         self.networkRepresentation = value
     }
@@ -46,25 +45,25 @@ public struct HTTP2SettingsParameter: Sendable {
         self.networkRepresentation = value
     }
 
-    /// Corresponds to `SETTINGS_HEADER_TABLE_SIZE`
+    /// The maximum size of the header compression table (`SETTINGS_HEADER_TABLE_SIZE`).
     public static let headerTableSize = HTTP2SettingsParameter(1)
 
-    /// Corresponds to `SETTINGS_ENABLE_PUSH`.
+    /// Controls whether server push is enabled (`SETTINGS_ENABLE_PUSH`).
     public static let enablePush = HTTP2SettingsParameter(2)
 
-    /// Corresponds to `SETTINGS_MAX_CONCURRENT_STREAMS`
+    /// The maximum number of concurrent streams (`SETTINGS_MAX_CONCURRENT_STREAMS`).
     public static let maxConcurrentStreams = HTTP2SettingsParameter(3)
 
-    /// Corresponds to `SETTINGS_INITIAL_WINDOW_SIZE`
+    /// The initial stream-level flow-control window size (`SETTINGS_INITIAL_WINDOW_SIZE`).
     public static let initialWindowSize = HTTP2SettingsParameter(4)
 
-    /// Corresponds to `SETTINGS_MAX_FRAME_SIZE`
+    /// The largest frame payload size the sender accepts (`SETTINGS_MAX_FRAME_SIZE`).
     public static let maxFrameSize = HTTP2SettingsParameter(5)
 
-    /// Corresponds to `SETTINGS_MAX_HEADER_LIST_SIZE`
+    /// The maximum header list size the sender accepts (`SETTINGS_MAX_HEADER_LIST_SIZE`).
     public static let maxHeaderListSize = HTTP2SettingsParameter(6)
 
-    /// Corresponds to `SETTINGS_ENABLE_CONNECT_PROTOCOL` from RFC 8441.
+    /// Controls support for the Extended CONNECT protocol from RFC 8441 (`SETTINGS_ENABLE_CONNECT_PROTOCOL`).
     public static let enableConnectProtocol = HTTP2SettingsParameter(8)
 }
 
@@ -72,12 +71,14 @@ extension HTTP2SettingsParameter: Equatable {}
 
 extension HTTP2SettingsParameter: Hashable {}
 
-/// A single setting for HTTP/2, a combination of a ``HTTP2SettingsParameter`` and its value.
+/// A single HTTP/2 setting pairing a settings parameter with its value.
+///
+/// Combines an ``HTTP2SettingsParameter`` with a 32-bit unsigned integer value.
 public struct HTTP2Setting: Sendable {
     /// The settings parameter for this setting.
     public var parameter: HTTP2SettingsParameter
 
-    /// The value of the settings parameter. This must be a 32-bit number.
+    /// The value of the settings parameter, which must fit in a 32-bit unsigned integer.
     public var value: Int {
         get {
             Int(self._value)
@@ -87,12 +88,10 @@ public struct HTTP2Setting: Sendable {
         }
     }
 
-    /// The value of the setting. Swift doesn't like using explicitly-sized integers in general,
-    /// so we use this as an internal implementation detail and expose it via a computed Int
-    /// property.
+    /// The underlying 32-bit value of the setting.
     internal var _value: UInt32
 
-    /// Create a new ``HTTP2Setting``.
+    /// Creates an HTTP/2 setting with the specified parameter and value.
     public init(parameter: HTTP2SettingsParameter, value: Int) {
         self.parameter = parameter
         self._value = UInt32(value)

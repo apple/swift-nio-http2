@@ -14,14 +14,12 @@
 
 import NIOCore
 
-/// An `HPACKEncoder` maintains its own dynamic header table and uses that to
-/// encode HTTP headers to an internal byte buffer.
+/// An encoder that maintains a dynamic header table to HPACK-encode HTTP/2 headers.
 ///
-/// This encoder functions as an accumulator: each encode operation will append
-/// bytes to a buffer maintained by the encoder, which must be cleared using
-/// `reset()` before the encode can be re-used. It maintains a header table for
-/// outbound header indexing, and will update the header table as described in
-/// RFC 7541, appending and evicting items as described there.
+/// Functions as an accumulator: each incremental encode operation appends bytes to an internal
+/// buffer. Call `beginEncoding(allocator:)` before appending headers and `endEncoding()` to finish,
+/// or use `encode(headers:to:)` for one-shot encoding. Each encode operation updates the dynamic
+/// header table as specified in RFC 7541.
 public struct HPACKEncoder {
     /// The default size of the encoder's dynamic header table.
     public static var defaultDynamicTableSize: Int { DynamicHeaderTable.defaultSize }
@@ -45,7 +43,7 @@ public struct HPACKEncoder {
     private var state: EncoderState
     private var buffer: ByteBuffer
 
-    /// Whether to use Huffman encoding.
+    /// A Boolean value that indicates whether to use Huffman encoding.
     public let useHuffmanEncoding: Bool
 
     /// The current size of the dynamic table.
@@ -107,12 +105,12 @@ public struct HPACKEncoder {
         self.allowedDynamicTableSize = size
     }
 
-    /// Initializer and returns a new HPACK encoder.
+    /// Creates an HPACK encoder.
     ///
     /// - Parameters:
-    ///   - allocator: An allocator for `ByteBuffer`s.
-    ///   - useHuffmanEncoding: Should huffman enccoding be used.
-    ///   - maxDynamicTableSize: An initial maximum size for the encoder's dynamic header table.
+    ///   - allocator: A `ByteBufferAllocator` for internal buffers.
+    ///   - useHuffmanEncoding: A Boolean value that indicates whether to use Huffman encoding.
+    ///   - maxDynamicTableSize: The initial maximum size for the encoder's dynamic header table.
     public init(
         allocator: ByteBufferAllocator,
         useHuffmanEncoding: Bool = true,
@@ -165,9 +163,9 @@ public struct HPACKEncoder {
         return self.buffer
     }
 
-    /// A one-shot encoder that writes to a provided buffer.
+    /// Encodes headers in a single operation and writes them to the specified buffer.
     ///
-    /// In general this encoding mechanism is more efficient than the incremental one.
+    /// In general, one-shot encoding is more efficient than incremental encoding.
     public mutating func encode(headers: HPACKHeaders, to buffer: inout ByteBuffer) throws {
         if case .encoding = self.state {
             throw NIOHPACKErrors.EncoderAlreadyActive()
@@ -198,16 +196,16 @@ public struct HPACKEncoder {
         try self.append(headers: headers)
     }
 
-    /// Appends() headers in the default fashion: indexed if possible, literal+indexable if not.
+    /// Appends a sequence of name-value header pairs using the default indexable policy.
     ///
-    /// - Parameter headers: A sequence of key/value pairs representing HTTP headers.
+    /// - Parameter headers: A sequence of `(name, value)` pairs representing HTTP headers.
     public mutating func append<S: Sequence>(headers: S) throws where S.Element == (name: String, value: String) {
         try self.append(headers: headers.lazy.map { HeaderDefinition(name: $0.0, value: $0.1, indexing: .indexable) })
     }
 
-    /// Appends headers with their specified indexability.
+    /// Appends a sequence of header definitions with explicit indexing policies.
     ///
-    /// - Parameter headers: A sequence of key/value/indexability tuples representing HTTP headers.
+    /// - Parameter headers: A sequence of ``HeaderDefinition`` values representing HTTP headers.
     public mutating func append<S: Sequence>(headers: S) throws where S.Element == HeaderDefinition {
         guard case .encoding = self.state else {
             throw NIOHPACKErrors.EncoderNotStarted()
@@ -225,9 +223,9 @@ public struct HPACKEncoder {
         }
     }
 
-    /// Appends a set of headers with their associated indexability.
+    /// Appends all headers from an HPACK header block with their associated indexing policies.
     ///
-    /// - Parameter headers: A `HPACKHeaders` structure containing a set of HTTP/2 header values.
+    /// - Parameter headers: An ``HPACKHeaders`` collection of HTTP/2 headers.
     public mutating func append(headers: HPACKHeaders) throws {
         guard case .encoding = self.state else {
             throw NIOHPACKErrors.EncoderNotStarted()
@@ -245,9 +243,10 @@ public struct HPACKEncoder {
         }
     }
 
-    /// Appends a header/value pair, using indexed names/values if possible. If no indexed pair is available,
-    /// it will use an indexed header and literal value, or a literal header and value. The name/value pair
-    /// will be indexed for future use.
+    /// Appends a single indexable header name-value pair.
+    ///
+    /// Uses indexed names and values when available in the header tables; otherwise encodes a
+    /// literal name or value and indexes the pair for future use.
     public mutating func append(header name: String, value: String) throws {
         guard case .encoding = self.state else {
             throw NIOHPACKErrors.EncoderNotStarted()
@@ -300,8 +299,7 @@ public struct HPACKEncoder {
         }
     }
 
-    /// Appends a header that is *not* to be entered into the dynamic header table, but allows that
-    /// stipulation to be overriden by a proxy server/rewriter.
+    /// Appends a non-indexed header that proxies are still allowed to rewrite.
     public mutating func appendNonIndexed(header: String, value: String) throws {
         guard case .encoding = self.state else {
             throw NIOHPACKErrors.EncoderNotStarted()

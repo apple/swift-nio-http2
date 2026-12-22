@@ -32,34 +32,31 @@ public struct HTTP2ErrorCode: Sendable {
     /// The underlying network representation of the error code.
     fileprivate var _networkCode: UInt32
 
-    /// Create a ``HTTP2ErrorCode`` from the given network value.
+    /// Creates an HTTP/2 error code from the specified network value.
     public init(networkCode: Int) {
         self._networkCode = UInt32(networkCode)
     }
 
-    /// Create a ``HTTP2ErrorCode`` from the 32-bit integer it corresponds to.
+    /// Creates an HTTP/2 error code from a 32-bit network integer.
     internal init(_ networkInteger: UInt32) {
         self._networkCode = networkInteger
     }
 
-    /// The associated condition is not a result of an error. For example,
-    /// a `GOAWAY` might include this code to indicate graceful shutdown of
-    /// a connection.
+    /// The associated condition isn't a result of an error.
+    ///
+    /// For example, a `GOAWAY` frame includes this code to indicate graceful connection shutdown.
     public static let noError = HTTP2ErrorCode(networkCode: 0x0)
 
-    /// The endpoint detected an unspecific protocol error. This error is
-    /// for use when a more specific error code is not available.
+    /// The endpoint detected an unspecified protocol error when no more specific error code applies.
     public static let protocolError = HTTP2ErrorCode(networkCode: 0x01)
 
     /// The endpoint encountered an unexpected internal error.
     public static let internalError = HTTP2ErrorCode(networkCode: 0x02)
 
-    /// The endpoint detected that its peer violated the flow-control
-    /// protocol.
+    /// The endpoint detected that its peer violated the flow-control protocol.
     public static let flowControlError = HTTP2ErrorCode(networkCode: 0x03)
 
-    /// The endpoint sent a `SETTINGS` frame but did not receive a
-    /// response in a timely manner.
+    /// The endpoint sent a `SETTINGS` frame but didn't receive a prompt response.
     public static let settingsTimeout = HTTP2ErrorCode(networkCode: 0x04)
 
     /// The endpoint received a frame after a stream was half-closed.
@@ -68,31 +65,25 @@ public struct HTTP2ErrorCode: Sendable {
     /// The endpoint received a frame with an invalid size.
     public static let frameSizeError = HTTP2ErrorCode(networkCode: 0x06)
 
-    /// The endpoint refused the stream prior to performing any
-    /// application processing.
+    /// The endpoint refused the stream before performing any application processing.
     public static let refusedStream = HTTP2ErrorCode(networkCode: 0x07)
 
-    /// Used by the endpoint to indicate that the stream is no
-    /// longer needed.
+    /// Indicates that the endpoint no longer needs the stream.
     public static let cancel = HTTP2ErrorCode(networkCode: 0x08)
 
-    /// The endpoint is unable to maintain the header compression
-    /// context for the connection.
+    /// The endpoint can't maintain the header compression context for the connection.
     public static let compressionError = HTTP2ErrorCode(networkCode: 0x09)
 
-    /// The connection established in response to a `CONNECT` request
-    /// was reset or abnormally closed.
+    /// The connection established for a `CONNECT` request was reset or closed abnormally.
     public static let connectError = HTTP2ErrorCode(networkCode: 0x0a)
 
-    /// The endpoint detected that its peer is exhibiting a behavior
-    /// that might be generating excessive load.
+    /// The endpoint detected that its peer exhibits behavior that might generate excessive load.
     public static let enhanceYourCalm = HTTP2ErrorCode(networkCode: 0x0b)
 
-    /// The underlying transport has properties that do not meet
-    /// minimum security requirements.
+    /// The underlying transport doesn't meet minimum security requirements.
     public static let inadequateSecurity = HTTP2ErrorCode(networkCode: 0x0c)
 
-    /// The endpoint requires that HTTP/1.1 be used instead of HTTP/2.
+    /// The endpoint requires HTTP/1.1 instead of HTTP/2.
     public static let http11Required = HTTP2ErrorCode(networkCode: 0x0d)
 }
 
@@ -141,22 +132,21 @@ extension HTTP2ErrorCode: CustomDebugStringConvertible {
 }
 
 extension UInt32 {
-    /// Create a 32-bit integer corresponding to the given ``HTTP2ErrorCode``.
+    /// Creates a 32-bit unsigned integer corresponding to the specified HTTP/2 error code.
     public init(http2ErrorCode code: HTTP2ErrorCode) {
         self = code._networkCode
     }
 }
 
 extension Int {
-    /// Create an integer corresponding to the given ``HTTP2ErrorCode``.
+    /// Creates an integer corresponding to the specified HTTP/2 error code.
     public init(http2ErrorCode code: HTTP2ErrorCode) {
         self = code.networkCode
     }
 }
 
 extension ByteBuffer {
-    /// Serializes a ``HTTP2ErrorCode`` into a `ByteBuffer` in the appropriate endianness
-    /// for use in HTTP/2.
+    /// Serializes an HTTP/2 error code into this buffer in network byte order.
     ///
     /// - Parameters:
     ///   - code: The ``HTTP2ErrorCode`` to serialize.

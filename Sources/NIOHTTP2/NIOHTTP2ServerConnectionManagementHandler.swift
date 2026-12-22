@@ -32,7 +32,7 @@
 import NIOCore
 import NIOTLS
 
-/// A `ChannelHandler` which manages the lifecycle of an HTTP/2 connection.
+/// A channel handler that manages the lifecycle of an HTTP/2 server connection.
 ///
 /// This handler is responsible for managing several aspects of the connection. These include:
 /// 1. Handling the graceful close of connections. When gracefully closing a connection the server
@@ -87,17 +87,18 @@ public final class NIOHTTP2ServerConnectionManagementHandler: ChannelDuplexHandl
     /// The current state of the connection.
     private var state: StateMachine
 
-    /// Configuration parameters for ``NIOHTTP2ServerConnectionManagementHandler``.
+    /// Configuration parameters for HTTP/2 server connection lifecycle management.
     ///
-    /// This configuration provides several ways to manage the lifetime of HTTP/2 connections:
-    /// - When `maxIdleTime` is set, graceful shutdown will be triggered when the connection has had no active streams
-    ///   for the specified duration.
-    /// - When `maxAge` is set, graceful shutdown will be triggered when the connection has been alive for the specified
-    ///   duration.
-    /// - When `maxGraceTime` is set, the connection will be forcefully closed if active streams don't finish within the
-    ///   specified duration after graceful shutdown is triggered.
-    /// - When `keepalive` is set, clients will be periodically pinged to verify they're still responsive; unresponsive
-    ///   clients will trigger graceful connection closure.
+    /// Configures ``NIOHTTP2ServerConnectionManagementHandler`` to manage HTTP/2 connection
+    /// lifetimes:
+    /// - When `maxIdleTime` is set, graceful shutdown starts when the connection has no active
+    ///   streams for the specified duration.
+    /// - When `maxAge` is set, graceful shutdown starts after the connection has been alive for the
+    ///   specified duration.
+    /// - When `maxGraceTime` is set, the connection closes forcefully if active streams don't
+    ///   finish within the specified duration after graceful shutdown starts.
+    /// - When `keepalive` is set, the server periodically pings clients to verify responsiveness;
+    ///   unresponsive clients trigger graceful connection closure.
     ///
     /// Each parameter is optional; when set to `nil`, that particular behavior is disabled.
     ///

@@ -14,13 +14,13 @@
 import NIOCore
 import NIOHPACK
 
-/// A state machine that governs the connection-level state of a HTTP/2 connection.
+/// A state machine that governs the connection-level state of an HTTP/2 connection.
 ///
 /// ### Overview
 ///
-/// A HTTP/2 protocol implementation is fundamentally built on a pair of interlocking state machines:
+/// An HTTP/2 protocol implementation is fundamentally built on a pair of interlocking state machines:
 /// one for the connection as a whole, and then one for each stream on the connection. All frames sent
-/// and received on a HTTP/2 connection cause state transitions in either or both of these state
+/// and received on an HTTP/2 connection cause state transitions in either or both of these state
 /// machines, and the set of valid state transitions in these state machines forms the complete set of
 /// valid frame sequences in HTTP/2.
 ///
@@ -36,7 +36,7 @@ import NIOHPACK
 ///
 /// The responsibilities of this state machine are as follows:
 ///
-/// 1) Manage the connection setup process, ensuring that the approriate client/server preamble is sent and
+/// 1) Manage the connection setup process, ensuring that the expected client/server preamble is sent and
 ///     received.
 /// 2) Manage the inbound and outbound connection flow control windows.
 /// 3) Keep track of the bi-directional values of HTTP/2 settings.
@@ -44,7 +44,7 @@ import NIOHPACK
 ///
 /// ### Implementation
 ///
-/// All state associated with a HTTP/2 connection lives inside a single Swift enum. This enum constrains when
+/// All state associated with an HTTP/2 connection lives inside a single Swift enum. This enum constrains when
 /// state is available, ensuring that it is not possible to query data that is not meaningful in the given state.
 /// Operations on this state machine occur by calling specific functions on the structure, which will spin the
 /// enum as needed and perform whatever state transitions are required.

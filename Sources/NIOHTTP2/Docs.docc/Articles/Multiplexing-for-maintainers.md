@@ -1,98 +1,50 @@
 # Multiplexing for maintainers
 
-The term "multiplexer" appears in many types across ``NIOHTTP2``. This article
-explains the different ways stream multiplexing is achieved and how the pieces
-fit together.
+Explore how SwiftNIO HTTP/2 implements legacy and inline stream multiplexing and how the internal types fit together.
 
-The intended audience is _library maintainers_ although users may find it
-helpful too. It is not meant to be a comprehensive guide and assumes you have at
-least a high-level understanding of how the library is structured.
+## Overview
 
-There are two high-level approaches to multiplexing in ``NIOHTTP2``:
+The term “multiplexer” appears in many types across ``NIOHTTP2``. This article explains the two stream multiplexing approaches and how the internal pieces connect.
 
-1. _Legacy_ multiplexing is implemented as a separate `ChannelHandler`.
-2. _Inline_ multiplexing is implemented within the ``NIOHTTP2Handler``.
+This guide is intended for _library maintainers_, although library users can find it helpful too. It isn't a comprehensive reference and assumes a high-level understanding of the library's structure.
 
-## Legacy
+``NIOHTTP2`` supports two multiplexing approaches:
 
-The _legacy_ multiplexer is a separate `ChannelHandler` which maintains the set
-of open child channels keyed by their stream ID. It is implemented as the
-``HTTP2StreamMultiplexer``. The handler receives frames and various channel
-events from the ``NIOHTTP2Handler`` which are acted upon or propagated to the
-appropriate child channel or forwarded down the connection channel. This
-approach makes heavy use of user-inbound events to pass additional information
-between the ``NIOHTTP2Handler`` and the ``HTTP2StreamMultiplexer``.
+1. _Legacy_ multiplexing, implemented as a separate `ChannelHandler`.
+2. _Inline_ multiplexing, implemented inside ``NIOHTTP2Handler``.
 
-The child channels are wrapped up as `MultiplexerAbstractChannel`s: this is a
-wrapper around an `HTTP2StreamChannel` operating in one of two possible modes.
-The modes correspond to the type of data passed between the connection channel
-and the stream channels:
+### Legacy multiplexing
+
+The _legacy_ multiplexer is a separate `ChannelHandler`, ``HTTP2StreamMultiplexer``, that maintains open child channels keyed by stream ID. It receives frames and channel events from ``NIOHTTP2Handler``, handles or propagates them to the matching child channel, or forwards them down the connection channel. This approach relies heavily on inbound user events to pass state between ``NIOHTTP2Handler`` and ``HTTP2StreamMultiplexer``.
+
+Each child channel is wrapped in a `MultiplexerAbstractChannel`, which wraps an `HTTP2StreamChannel` in one of two payload modes:
 
 1. ``HTTP2Frame/FramePayload``
-2. ``HTTP2Frame``. All paths leading to this mode of operation are deprecated,
-   see [Issue 214](https://github.com/apple/swift-nio-http2/issues/214) for more
-   context.
+2. ``HTTP2Frame`` (deprecated; see [Issue 214](https://github.com/apple/swift-nio-http2/issues/214) for context)
 
-## Inline
+### Inline multiplexing
 
-`_Inline_` multiplexing is the newer way of multiplexing streams and is
-implemented inline in the ``NIOHTTP2Handler``. It was created to reduce the cost
-of multiplexing incurred by the legacy multiplexer by removing the out-of-band
-passing of information as user-inbound events. Like the legacy multiplexer, it
-maintains a set of open stream channels and propagates events to them directly.
-This is implemented as the `NIOHTTP2Handler.InlineStreamMultiplexer`.
+_Inline_ multiplexing is the newer approach, implemented directly inside ``NIOHTTP2Handler`` through `NIOHTTP2Handler.InlineStreamMultiplexer`. It reduces multiplexing overhead by avoiding out-of-band user inbound events. Like the legacy multiplexer, it tracks open stream channels and propagates events to them directly.
 
-## How they fit together
+### How they fit together
 
-Both methods are supported which goes some of the way to explaining why there
-are so many types with the word "multiplexer" in their name.
+Supporting both approaches explains why many types include “multiplexer” in their names.
 
-The ``NIOHTTP2Handler`` makes it possible to use either approach by abstracting
-them away behind the `HTTP2StreamMultiplexer` protocol. The two implementations
-(`LegacyInboundStreamMultiplexer` and `InlineStreamMultiplexer`) are wrapped up
-in an `enum` called `HTTP2InboundStreamMultiplexer` held by the
-``NIOHTTP2Handler``.
+``NIOHTTP2Handler`` abstracts over both approaches using the `HTTP2InboundStreamMultiplexer` protocol. The two implementations (`LegacyInboundStreamMultiplexer` and `InlineStreamMultiplexer`) live in an `enum` named `NIOHTTP2Handler.InboundStreamMultiplexer`, which ``NIOHTTP2Handler`` holds internally.
 
-The `LegacyInboundStreamMultiplexer` just forwards events down the channel
-pipeline to the ``HTTP2StreamMultiplexer`` `ChannelHandler` which in turn calls
-into the `HTTP2CommonInboundStreamMultiplexer`.
+- `LegacyInboundStreamMultiplexer` forwards events down the channel pipeline to ``HTTP2StreamMultiplexer``, which delegates to `HTTP2CommonInboundStreamMultiplexer`.
+- `InlineStreamMultiplexer` calls `HTTP2CommonInboundStreamMultiplexer` directly.
 
-The `NIOHTTP2Handler.InboundStreamMultiplexer` calls the
-`HTTP2CommonInboundStreamMultiplexer` directly.
+Because ``NIOHTTP2Handler`` propagates events to `InboundStreamMultiplexer` and _also_ forwards events down the channel pipeline, some methods on `LegacyInboundStreamMultiplexer` are no-ops to prevent delivering events twice.
 
-The ``NIOHTTP2Handler`` propagates events to `HTTP2InboundStreamMultiplexer` but
-_also_ forwards events down the channel pipeline. Because of this, and to avoid
-events being delivered twice, some events on the
-`LegacyInboundStreamMultiplexer` are no-ops.
+### Key types
 
-## The relevant pieces, briefly(-ish)
-
-- **``NIOHTTP2Handler``**: a `public` `ChannelHandler` which decodes bytes to
-  ``HTTP2Frame``s (and vice versa). When operating in the 'inline' mode outbound
-  streams can be _created_ (via ``NIOHTTP2Handler/StreamMultiplexer``). Inbound
-  streams are demultiplexed via the `NIOHTTP2Handler.InboundStreamMultiplexer`.
-- **`HTTP2InboundStreamMultiplexer`**: an `internal` `protocol` which
-  demuiltiplexes various inbound events (receiving frames, errors, etc.) into
-  streams.
-- **`NIOHTTP2Handler.InboundStreamMultiplexer`**: an `internal` `enum` with two
-  cases conforming to `HTTP2InboundStreamMultiplexer`. The `NIOHTTP2Handler`
-  holds an instance of this internally.
-- **``NIOHTTP2Handler/StreamMultiplexer``**: a `public` `struct` which wraps
-  `HTTP2InboundStreamMultiplexer` to provide API for creating outbound streams.
-- **``HTTP2StreamMultiplexer``**: a `public` `ChannelHandler` used for _legacy_
-  multiplexing. which also allows you to _create_ outbound streams. Most of its
-  internals call through to the `HTTP2CommonInboundStreamMultiplexer`.
-- **`LegacyInboundStreamMultiplexer`**: an `internal` `struct` which conforms to
-  `HTTP2InboundStreamMultiplexer` and forwards various events down the channel
-  pipeline (to the `HTTP2StreamMultiplexer` handler). One of the two cases of
-  the `NIOHTTP2Handler.InboundStreamMultiplexer`.
-- **`HTTP2CommonInboundStreamMultiplexer`**: an `internal` `struct` which
-  actually holds the set of open streams keyed by their ID and is responsible
-  for propagating events to them.
-- **`InlineStreamMultiplexer`**: an `internal` `struct` which conforms to
-  `HTTP2InboundStreamMultiplexer` and forwards events directly to the
-  `HTTP2CommonInboundStreamMultiplexer`. The second case of the
-  `NIOHTTP2Handler.InboundStreamMultiplexer`.
-- **`MultiplexerAbstractChannel`**: an `internal` `enum` with two cases which
-  wraps an `HTTP2StreamChannel`. The two cases correspond to the type of data
-  passed into the stream (``HTTP2Frame`` vs. ``HTTP2Frame/FramePayload``).
+- **``NIOHTTP2Handler``**: A `public` `ChannelHandler` that decodes bytes into ``HTTP2Frame`` values and encodes frames back to bytes. In inline mode, you create outbound streams through ``NIOHTTP2Handler/StreamMultiplexer``, while `NIOHTTP2Handler.InboundStreamMultiplexer` demultiplexes inbound streams.
+- **`HTTP2InboundStreamMultiplexer`**: An `internal` protocol that demultiplexes inbound events (frames, errors, and so on) into streams.
+- **`NIOHTTP2Handler.InboundStreamMultiplexer`**: An `internal` enum with two cases conforming to `HTTP2InboundStreamMultiplexer`, stored inside ``NIOHTTP2Handler``.
+- **``NIOHTTP2Handler/StreamMultiplexer``**: A `public` struct wrapping `HTTP2InboundStreamMultiplexer` to provide API for creating outbound streams.
+- **``HTTP2StreamMultiplexer``**: A `public` `ChannelHandler` for _legacy_ multiplexing that also lets you create outbound streams. Most of its implementation delegates to `HTTP2CommonInboundStreamMultiplexer`.
+- **`LegacyInboundStreamMultiplexer`**: An `internal` struct conforming to `HTTP2InboundStreamMultiplexer` that forwards events down the channel pipeline to ``HTTP2StreamMultiplexer`` (one of the two cases of `NIOHTTP2Handler.InboundStreamMultiplexer`).
+- **`HTTP2CommonInboundStreamMultiplexer`**: An `internal` struct that holds the set of open streams keyed by stream ID and propagates events to them.
+- **`InlineStreamMultiplexer`**: An `internal` struct conforming to `HTTP2InboundStreamMultiplexer` that forwards events directly to `HTTP2CommonInboundStreamMultiplexer` (the second case of `NIOHTTP2Handler.InboundStreamMultiplexer`).
+- **`MultiplexerAbstractChannel`**: An `internal` enum with two cases wrapping an `HTTP2StreamChannel` for either ``HTTP2Frame`` or ``HTTP2Frame/FramePayload`` data.

@@ -15,16 +15,14 @@
 import NIOCore
 import NIOHPACK
 
-/// A delegate which can be used with the ``NIOHTTP2Handler`` which is notified
-/// when various frame types are written into the connection channel.
+/// A delegate notified when HTTP/2 frames are written to the connection channel.
 ///
-/// This delegate, when used by the ``NIOHTTP2Handler`` will be called on the event
-/// loop associated with the channel that the handler is a part of. As such you should
-/// avoid doing expensive or blocking work in this delegate.
+/// ``NIOHTTP2Handler`` calls this delegate on the channel's event loop, so avoid expensive or
+/// blocking work in your implementation.
 public protocol NIOHTTP2FrameDelegate {
-    /// Called when a frame is written by the connection channel.
+    /// Notifies the delegate that the connection channel wrote an HTTP/2 frame.
     ///
     /// - Parameters:
-    ///   - frame: The frame to write.
+    ///   - frame: The frame written to the connection channel.
     func wroteFrame(_ frame: HTTP2Frame)
 }

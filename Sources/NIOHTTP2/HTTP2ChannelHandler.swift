@@ -35,7 +35,7 @@ public final class NIOHTTP2Handler: ChannelDuplexHandler {
     public typealias OutboundIn = HTTP2Frame
     public typealias OutboundOut = IOData
 
-    /// The magic string sent by clients at the start of a HTTP/2 connection.
+    /// The magic string sent by clients at the start of an HTTP/2 connection.
     private static let clientMagic: StaticString = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
 
     /// The default value for the maximum number of sequential CONTINUATION frames.
@@ -1412,18 +1412,16 @@ extension NIOHTTP2Handler {
     @usableFromInline
     internal typealias StreamInitializerWithAnyOutput = @Sendable (Channel) -> EventLoopFuture<any Sendable>
 
-    /// Creates a new ``NIOHTTP2Handler`` with a local multiplexer. (i.e. using
-    /// ``StreamMultiplexer``.)
+    /// Creates an HTTP/2 handler with a local inline stream multiplexer.
     ///
-    /// Frames on the root stream will continue to be passed down the main channel, whereas those intended for
-    /// other streams will be forwarded to the appropriate child channel.
+    /// Uses ``StreamMultiplexer`` inline. Frames on the root stream continue down the main channel,
+    /// while frames for other streams are forwarded to the matching child channel.
     ///
-    /// To create streams using the local multiplexer, first obtain it via the computed property (`multiplexer`)
-    /// and then invoke one of the `multiplexer.createStreamChannel` methods. If possible the multiplexer should be
-    /// stored and used across multiple invocations because obtaining it requires synchronizing on the event loop.
+    /// To create outbound streams with the local multiplexer, retrieve it through ``multiplexer``
+    /// and call one of its `createStreamChannel` methods. Store and reuse the multiplexer across
+    /// invocations when possible because obtaining it synchronizes on the event loop.
     ///
-    /// The optional `streamDelegate` will be notified of stream creation and
-    /// close events.
+    /// The optional `streamDelegate` receives notifications when streams open and close.
     public convenience init(
         mode: ParserMode,
         eventLoop: EventLoop,
@@ -1510,22 +1508,22 @@ extension NIOHTTP2Handler {
         public var maximumSequentialContinuationFrames: Int = NIOHTTP2Handler.defaultMaximumSequentialContinuationFrames
         public var maximumRecentlyResetStreams: Int = NIOHTTP2Handler.defaultMaximumRecentlyResetFrames
 
-        /// The maximum number of glitches that are allowed on a connection before it's forcefully closed.
+        /// The maximum number of glitches allowed on a connection before it closes forcefully.
         ///
-        /// A glitch is defined as some suspicious event on a connection, i.e., similar to a DoS attack.
-        /// A running count of the number of glitches occurring on each connection will be kept.
-        /// When the number of glitches reaches this threshold, the connection will be closed.
+        /// A glitch is a suspicious event on a connection, such as behavior resembling a DoS attack.
+        /// SwiftNIO HTTP/2 tracks a running count per connection and closes the connection when the
+        /// count reaches this threshold.
         ///
-        /// For more information, see the relevant presentation of the 2024 HTTP Workshop:
+        /// For more information, see the 2024 HTTP Workshop presentation:
         /// https://github.com/HTTPWorkshop/workshop2024/blob/main/talks/1.%20Security/glitches.pdf
         public var maximumConnectionGlitches: Int = GlitchesMonitor.defaultMaximumGlitches
 
         /// The target size of the HTTP/2 connection-level flow control window.
         ///
-        /// This is the connection-level inbound flow control window size. It can be set independently
-        /// of the per-stream window size (``StreamConfiguration/targetWindowSize``) to allow tuning
-        /// for different workloads (e.g. a large connection window with smaller per-stream windows
-        /// when many concurrent streams are expected).
+        /// This is the connection-level inbound flow control window size. Set it independently of
+        /// the per-stream window size (``StreamConfiguration/targetWindowSize``) to tune for
+        /// different workloads --- for example, a large connection window with smaller per-stream
+        /// windows when expecting many concurrent streams.
         ///
         /// Defaults to 65535 bytes, the HTTP/2 default.
         public var targetWindowSize: Int = 65535
@@ -1599,10 +1597,10 @@ extension NIOHTTP2Handler {
         }
     }
 
-    /// An `EventLoopFuture` which returns a ``StreamMultiplexer`` which can be used to create new outbound HTTP/2 streams.
+    /// A future that resolves to the local stream multiplexer for creating outbound HTTP/2 streams.
     ///
-    /// > Note: This is only safe to get if the ``NIOHTTP2Handler`` uses a local multiplexer,
-    /// i.e. it was initialized with an `inboundStreamInitializer`.
+    /// > Note: Safe to access only when ``NIOHTTP2Handler`` uses a local ``StreamMultiplexer``
+    /// > (initialized with an `inboundStreamInitializer`).
     public var multiplexer: EventLoopFuture<StreamMultiplexer> {
         // We need to return a future here so that we can synchronize access on the underlying `self.inboundStreamMultiplexer`
         if self._eventLoop!.inEventLoop {
@@ -1617,11 +1615,11 @@ extension NIOHTTP2Handler {
         }
     }
 
-    /// Synchronously return a ``StreamMultiplexer`` which can be used to create new outbound HTTP/2 streams.
+    /// Returns the local stream multiplexer synchronously for creating outbound HTTP/2 streams.
     ///
-    /// > Note: This is only safe to call if both:
-    /// > - The ``NIOHTTP2Handler`` uses a local multiplexer, i.e. it was initialized with an `inboundStreamInitializer`.
-    /// > - The caller is already on the correct event loop.
+    /// > Note: Safe to call only when ``NIOHTTP2Handler`` uses a local ``StreamMultiplexer``
+    /// > (initialized with an `inboundStreamInitializer`) and the caller is on the handler's event
+    /// > loop.
     public func syncMultiplexer() throws -> StreamMultiplexer {
         self._eventLoop!.preconditionInEventLoop()
         guard let inboundStreamMultiplexer = self.inboundStreamMultiplexer else {

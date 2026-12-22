@@ -15,12 +15,13 @@
 import NIOCore
 import NIOHTTP1
 
-/// Very similar to `NIOHTTP1.HTTPHeaders`, but with extra data for storing indexing
-/// information.
+/// An ordered collection of HTTP/2 headers with HPACK indexing metadata.
+///
+/// Similar to `NIOHTTP1.HTTPHeaders`, with extra per-header indexing metadata for HPACK encoding.
 public struct HPACKHeaders: ExpressibleByDictionaryLiteral, Sendable {
     /// The maximum size of the canonical connection header value array to use when removing
-    /// connection headers during `HTTPHeaders` normalisation. When using an array the removal
-    /// is O(H·C) where H is the length of headers to noramlize and C is the length of the
+    /// connection headers during `HTTPHeaders` normalization. When using an array the removal
+    /// is O(H·C) where H is the length of headers to normalize and C is the length of the
     /// connection header value array.
     ///
     /// Beyond this limit we construct a set of the connection header values to reduce the
@@ -44,7 +45,10 @@ public struct HPACKHeaders: ExpressibleByDictionaryLiteral, Sendable {
         "transfer-encoding", "upgrade",
     ]
 
-    /// Constructor that can be used to map between `HTTPHeaders` and `HPACKHeaders` types.
+    /// Creates an HPACK header block from HTTP/1 headers, optionally normalizing them for HTTP/2.
+    ///
+    /// Maps `NIOHTTP1.HTTPHeaders` into `HPACKHeaders`, lowercasing header names and stripping
+    /// connection-specific headers when `normalizeHTTPHeaders` is `true`.
     @inlinable
     public init(httpHeaders: HTTPHeaders, normalizeHTTPHeaders: Bool) {
         if normalizeHTTPHeaders {
@@ -72,43 +76,43 @@ public struct HPACKHeaders: ExpressibleByDictionaryLiteral, Sendable {
         }
     }
 
-    /// Constructor that can be used to map between `HTTPHeaders` and `HPACKHeaders` types.
+    /// Creates an HPACK header block from HTTP/1 headers with HTTP/2 normalization enabled.
+    ///
+    /// Equivalent to calling `init(httpHeaders:normalizeHTTPHeaders:)` with `normalizeHTTPHeaders`
+    /// set to `true`.
     @inlinable
     public init(httpHeaders: HTTPHeaders) {
         self.init(httpHeaders: httpHeaders, normalizeHTTPHeaders: true)
     }
 
-    /// Construct a `HPACKHeaders` structure.
+    /// Creates an HPACK header block from an array of name-value pairs.
     ///
-    /// The indexability of all headers is assumed to be the default, i.e. indexable and
-    /// rewritable by proxies.
+    /// All headers default to ``HPACKIndexing/indexable`` (indexable and rewritable by proxies).
     ///
     /// - Parameters:
-    ///   - headers: An initial set of headers to use to populate the header block.
+    ///   - headers: An initial array of `(name, value)` pairs to populate the header block.
     @inlinable
     public init(_ headers: [(String, String)] = []) {
         self.headers = headers.map { HPACKHeader(name: $0.0, value: $0.1) }
     }
 
-    /// Construct a `HPACKHeaders` structure.
+    /// Creates an HPACK header block from a dictionary literal of name-value pairs.
     ///
-    /// The indexability of all headers is assumed to be the default, i.e. indexable and
-    /// rewritable by proxies.
+    /// All headers default to ``HPACKIndexing/indexable`` (indexable and rewritable by proxies).
     ///
-    /// - Parameter elements: name, value pairs provided by a dictionary literal.
+    /// - Parameter elements: Name-value pairs provided by a dictionary literal.
     @inlinable
     public init(dictionaryLiteral elements: (String, String)...) {
         self.init(elements)
     }
 
-    /// Construct a `HPACKHeaders` structure.
+    /// Creates an HPACK header block from an array of name-value pairs and an unused allocator.
     ///
-    /// The indexability of all headers is assumed to be the default, i.e. indexable and
-    /// rewritable by proxies.
+    /// All headers default to ``HPACKIndexing/indexable`` (indexable and rewritable by proxies).
     ///
     /// - Parameters:
-    ///   - headers: An initial set of headers to use to populate the header block.
-    ///   - allocator: The allocator to use to allocate the underlying storage.
+    ///   - headers: An initial array of `(name, value)` pairs to populate the header block.
+    ///   - allocator: Unused; retained for source compatibility.
     @available(*, deprecated, renamed: "init(_:)")
     public init(_ headers: [(String, String)] = [], allocator: ByteBufferAllocator) {
         // We no longer use an allocator so we don't need this method anymore.
@@ -127,33 +131,30 @@ public struct HPACKHeaders: ExpressibleByDictionaryLiteral, Sendable {
         self.headers = headers
     }
 
-    /// Add a header name/value pair to the block.
+    /// Adds a header name-value pair to the block.
     ///
-    /// This method is strictly additive: if there are other values for the given header name
-    /// already in the block, this will add a new entry. `add` performs case-insensitive
-    /// comparisons on the header field name.
+    /// This method is strictly additive: if entries with the same header name already exist in the
+    /// block, this appends a new entry. Comparisons on header field names are case-insensitive.
+    ///
     /// - Parameters:
-    ///   - name: The header field name. This must be an ASCII string. For HTTP/2 lowercase
-    ///         header names are strongly encouraged.
-    ///   - value: The header field value to add for the given name.
-    ///   - indexing: The types of indexing and rewriting operations a decoder may take with
-    ///         regard to this header.
+    ///   - name: The ASCII header field name. Use lowercase names for HTTP/2.
+    ///   - value: The header field value to add.
+    ///   - indexing: The indexing and rewriting policy for this header.
     @inlinable
     public mutating func add(name: String, value: String, indexing: HPACKIndexing = .indexable) {
         precondition(!name.utf8.contains(where: { !$0.isASCII }), "name must be ASCII")
         self.headers.append(HPACKHeader(name: name, value: value, indexing: indexing))
     }
 
-    /// Add a sequence of header name/value pairs to the block.
+    /// Adds a sequence of header name-value pairs to the block with a shared indexing policy.
     ///
-    /// This method is strictly additive: if there are other entries with the same header
-    /// name already in the block, this will add new entries.
+    /// This method is strictly additive: if entries with the same header name already exist in the
+    /// block, this appends new entries.
     ///
     /// - Parameters:
-    ///   - other: The sequence of header name/value pairs. Header names must be ASCII
-    ///     strings. For HTTP/2 lowercase header names are strongly recommended.
-    ///   - indexing:  The types of indexing and rewriting operations a decoder may take with
-    ///         regard to this header.
+    ///   - other: The sequence of `(name, value)` pairs. Header names must be ASCII; use lowercase
+    ///     names for HTTP/2.
+    ///   - indexing: The indexing and rewriting policy for the added headers.
     @inlinable
     public mutating func add<S: Sequence>(contentsOf other: S, indexing: HPACKIndexing = .indexable)
     where S.Element == (String, String) {
@@ -163,13 +164,13 @@ public struct HPACKHeaders: ExpressibleByDictionaryLiteral, Sendable {
         }
     }
 
-    /// Add a sequence of header name/value/indexing triplet to the block.
+    /// Adds a sequence of header name-value-indexing triplets to the block.
     ///
-    /// This method is strictly additive: if there are other entries with the same header
-    /// name already in the block, this will add new entries.
+    /// This method is strictly additive: if entries with the same header name already exist in the
+    /// block, this appends new entries.
     ///
-    /// - Parameter other: The sequence of header name/value/indexing triplets. Header names
-    ///     must be ASCII strings. For HTTP/2 lowercase header names are strongly recommended.
+    /// - Parameter other: The sequence of `(name, value, indexable)` triplets. Header names must be
+    ///   ASCII; use lowercase names for HTTP/2.
     @inlinable
     public mutating func add<S: Sequence>(contentsOf other: S) where S.Element == HPACKHeaders.Element {
         self.reserveCapacity(self.headers.count + other.underestimatedCount)
@@ -178,33 +179,26 @@ public struct HPACKHeaders: ExpressibleByDictionaryLiteral, Sendable {
         }
     }
 
-    /// Add a header name/value pair to the block, replacing any previous values for the
-    /// same header name that are already in the block.
+    /// Adds a header name-value pair to the block, replacing any existing values for that name.
     ///
-    /// This is a supplemental method to `add` that essentially combines `remove` and `add`
-    /// in a single function. It can be used to ensure that a header block is in a
-    /// well-defined form without having to check whether the value was previously there.
-    /// Like `add`, this method performs case-insensitive comparisons of the header field
-    /// names.
+    /// Combines `remove(name:)` and `add(name:value:indexing:)` in a single call using
+    /// case-insensitive comparisons on the header field name.
     ///
     /// - Parameters:
-    ///   - name: The header field name. For maximum compatibility this should be an
-    ///         ASCII string. For future-proofing with HTTP/2 lowercase header names are strongly
-    ///         recommended.
-    ///   - value: The header field value to add for the given name.
-    ///   - indexing: The types of indexing and rewriting operations a decoder may take with
-    ///         regard to this header.
+    ///   - name: The ASCII header field name. Use lowercase names for HTTP/2.
+    ///   - value: The header field value to set.
+    ///   - indexing: The indexing and rewriting policy for this header.
     @inlinable
     public mutating func replaceOrAdd(name: String, value: String, indexing: HPACKIndexing = .indexable) {
         self.remove(name: name)
         self.add(name: name, value: value, indexing: indexing)
     }
 
-    /// Remove all values for a given header name from the block.
+    /// Removes all values for the specified header name from the block.
     ///
-    /// This method uses case-insensitive comparisons for the header field name.
+    /// Uses case-insensitive comparisons for the header field name.
     ///
-    /// - Parameter nameToRemove: The name of the header field to remove from the block.
+    /// - Parameter nameToRemove: The name of the header field to remove.
     @inlinable
     public mutating func remove(name nameToRemove: String) {
         self.headers.removeAll { header in
@@ -212,33 +206,25 @@ public struct HPACKHeaders: ExpressibleByDictionaryLiteral, Sendable {
         }
     }
 
-    /// Retrieve all of the values for a given header field name from the block.
+    /// Retrieves all values for the specified header field name in their original representation.
     ///
-    /// This method uses case-insensitive comparisons for the header field name. It
-    /// does not return a maximally-decomposed list of the header fields, but instead
-    /// returns them in their original representation: that means that a comma-separated
-    /// header field list may contain more than one entry, some of which contain commas
-    /// and some do not. If you want a representation of the header fields suitable for
-    /// performing computation on, consider `getCanonicalForm`.
+    /// Uses case-insensitive comparisons for the header field name. Doesn't split comma-separated
+    /// values; to retrieve decomposed values, use ``HPACKHeaders/subscript(canonicalForm:)``.
     ///
-    /// - Parameter name: The header field name whose values are to be retrieved.
-    /// - Returns: A list of the values for that header field name.
+    /// - Parameter name: The header field name whose values to retrieve.
+    /// - Returns: The values for that header field name.
     @inlinable
     public subscript(name: String) -> [String] {
         self._values(forHeader: name, canonicalForm: false)
     }
 
-    /// Retrieves the first value for a given header field name from the block.
+    /// Retrieves the first value for the specified header field name in its original representation.
     ///
-    /// This method uses case-insensitive comparisons for the header field name. It
-    /// does not return the first value from a maximally-decomposed list of the header fields,
-    /// but instead returns the first value from the original representation: that means
-    /// that a comma-separated header field list may contain more than one entry, some of
-    /// which contain commas and some do not. If you want a representation of the header fields
-    /// suitable for performing computation on, consider `getCanonicalForm`.
+    /// Uses case-insensitive comparisons for the header field name without splitting
+    /// comma-separated values.
     ///
-    /// - Parameter name: The header field name whose first value should be retrieved.
-    /// - Returns: The first value for the header field name.
+    /// - Parameter name: The header field name whose first value to retrieve.
+    /// - Returns: The first value for the header field name, or `nil` if absent.
     @inlinable
     public func first(name: String) -> String? {
         guard !self.headers.isEmpty else {
@@ -248,11 +234,11 @@ public struct HPACKHeaders: ExpressibleByDictionaryLiteral, Sendable {
         return self.headers.first { $0.name.isEqualCaseInsensitiveASCIIBytes(to: name) }?.value
     }
 
-    /// Checks if a header is present.
+    /// Returns a Boolean value that indicates whether a header with the specified name is present.
     ///
     /// - Parameters:
-    ///   - name: The name of the header
-    /// - Returns: `true` if a header with the name (and value) exists, `false` otherwise.
+    ///   - name: The name of the header.
+    /// - Returns: `true` if a header with `name` exists; otherwise, `false`.
     @inlinable
     public func contains(name: String) -> Bool {
         guard !self.headers.isEmpty else {
@@ -267,28 +253,27 @@ public struct HPACKHeaders: ExpressibleByDictionaryLiteral, Sendable {
         return false
     }
 
-    /// Retrieves the header values for the given header field in "canonical form": that is,
-    /// splitting them on commas as extensively as possible such that multiple values received on the
-    /// one line are returned as separate entries. Also respects the fact that Set-Cookie should not
-    /// be split in this way.
+    /// Retrieves all values for the specified header field name in canonical form.
     ///
-    /// - Parameter name: The header field name whose values are to be retrieved.
-    /// - Returns: A list of the values for that header field name.
+    /// Splits comma-separated values into separate entries, except for `Set-Cookie` headers, which
+    /// aren't split.
+    ///
+    /// - Parameter name: The header field name whose values to retrieve.
+    /// - Returns: The canonicalized values for that header field name.
     @inlinable
     public subscript(canonicalForm name: String) -> [String] {
         self._values(forHeader: name, canonicalForm: true)
     }
 
-    /// Return a sequence of header values for the header field named `name`.
+    /// Returns a sequence of header values for the specified header field name.
     ///
     /// See also ``HPACKHeaders/subscript(_:)-8qnm8`` and ``HPACKHeaders/subscript(canonicalForm:)``.
     ///
     /// - Parameters:
-    ///   - name: The name of the header field whose values should be iterated.
-    ///   - canonicalForm: Whether the values should be decomposed into their "canonical form". That
-    ///     is, splitting them on commas as extensively as possible such that multiple values
-    ///     received on the one line are returned as separate entries.
-    /// - Note: Enabling `canonicalForm`  for the 'set-cookie' header has no efffect.
+    ///   - name: The name of the header field whose values to iterate.
+    ///   - canonicalForm: A Boolean value that indicates whether to decompose comma-separated
+    ///     values into separate entries. Setting this to `true` has no effect for `set-cookie`
+    ///     headers.
     /// - Returns: A sequence of header values for `name`.
     public func values(forHeader name: String, canonicalForm: Bool = false) -> Values {
         if canonicalForm, name.isEqualCaseInsensitiveASCIIBytes(to: "set-cookie") {
@@ -440,10 +425,10 @@ extension HPACKHeaders {
         self.headers.reserveCapacity(minimumCapacity)
     }
 
-    /// Removes all headers whilst optionally keeping the capacity.
+    /// Removes all headers while optionally keeping existing storage capacity.
     ///
-    /// - Parameter keepingCapacity: Whether to keep the underlying memory or not. Use this flag to
-    ///                              reduce allocations when reusing the header collection.
+    /// - Parameter keepingCapacity: A Boolean value that indicates whether to keep the underlying
+    ///   storage to reduce allocations when reusing the collection.
     @inlinable
     public mutating func removeAll(keepingCapacity: Bool = false) {
         self.headers.removeAll(keepingCapacity: keepingCapacity)
@@ -580,17 +565,13 @@ extension HPACKHeaders: Hashable {
     }
 }
 
-/// Defines the types of indexing and rewriting operations a decoder may take with
-/// regard to this header.
+/// Indexing and proxy rewriting policies for an HPACK header.
 public enum HPACKIndexing: CustomStringConvertible, Sendable {
-    /// Header may be written into the dynamic index table or may be rewritten by
-    /// proxy servers.
+    /// The header can be added to the dynamic table and rewritten by proxy servers.
     case indexable
-    /// Header is not written to the dynamic index table, but proxies may rewrite
-    /// it en-route, as long as they preserve its non-indexable attribute.
+    /// The header isn't added to the dynamic table, though proxies can rewrite it if they preserve its non-indexable attribute.
     case nonIndexable
-    /// Header may not be written to the dynamic index table, and proxies must
-    /// pass it on as-is without rewriting.
+    /// The header isn't added to the dynamic table, and proxies must forward it without rewriting.
     case neverIndexed
 
     public var description: String {

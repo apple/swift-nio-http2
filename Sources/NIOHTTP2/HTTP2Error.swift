@@ -13,15 +13,15 @@
 //===----------------------------------------------------------------------===//
 import NIOHPACK
 
-/// The base protocol for all errors thrown by ``NIOHTTP2``.
+/// The base protocol for all errors that SwiftNIO HTTP/2 throws.
 ///
-/// Users are recommended not to implement this protocol with their own types.
+/// Don't conform your own types to ``NIOHTTP2Error``.
 public protocol NIOHTTP2Error: Equatable, Error {}
 
-/// An internal marker-protocol for errors to do with content-length.
+/// An internal marker protocol for content-length errors.
 protocol InvalidContentLengthError: NIOHTTP2Error {}
 
-/// Errors that ``NIOHTTP2`` raises when handling HTTP/2 connections.
+/// Errors that SwiftNIO HTTP/2 throws when handling HTTP/2 connections.
 public enum NIOHTTP2Errors {
     /// Creates an ``ExcessiveOutboundFrameBuffering`` error with appropriate source context.
     public static func excessiveOutboundFrameBuffering(
@@ -294,7 +294,7 @@ public enum NIOHTTP2Errors {
     /// Creates a ``UnknownPseudoHeader`` error with appropriate source context.
     ///
     /// - Parameters:
-    ///   - name: The name of the pseudo-header that was not recognised by ``NIOHTTP2``.
+    ///   - name: The name of the pseudo-header that ``NIOHTTP2`` doesn't recognize.
     ///   - file: Source file of the caller.
     ///   - line: Source line number of the caller.
     public static func unknownPseudoHeader(
@@ -305,7 +305,7 @@ public enum NIOHTTP2Errors {
         UnknownPseudoHeader(name, file: file, line: line)
     }
 
-    /// Creates a ``UnsupportedPseudoHeader`` with with appropriate source context.
+    /// Creates an ``UnsupportedPseudoHeader`` error with source context.
     ///
     /// - Parameters:
     ///   - name: The name of the pseudo-header that was not supported by ``NIOHTTP2``.
@@ -451,7 +451,7 @@ public enum NIOHTTP2Errors {
     /// Creates a ``InvalidPseudoHeaderValue`` error with appropriate source context.
     ///
     /// - Parameters:
-    ///   - name: The pseudo-header field name (e.g. `:path`)
+    ///   - name: The pseudo-header field name, for example `:path`.
     ///   - value: The invalid pseudo-header field value
     ///   - file: Source file of the caller.
     ///   - line: Source line number of the caller.
@@ -640,8 +640,7 @@ public enum NIOHTTP2Errors {
         }
     }
 
-    /// NIO's upgrade handler encountered a successful upgrade to a protocol that it
-    /// does not recognise.
+    /// NIO's upgrade handler encountered a successful upgrade to a protocol it doesn't recognize.
     public struct InvalidALPNToken: NIOHTTP2Error {
         private let file: String
         private let line: UInt
@@ -716,7 +715,7 @@ public enum NIOHTTP2Errors {
         }
     }
 
-    /// The expected "client magic" string that must be received first on a HTTP/2 connection was incorrect.
+    /// The expected “client magic” string that must arrive first on an HTTP/2 connection was incorrect.
     public struct BadClientMagic: NIOHTTP2Error {
         private let file: String
         private let line: UInt
@@ -1000,7 +999,7 @@ public enum NIOHTTP2Errors {
         }
     }
 
-    /// An attempt was made to send a frame without having previously sent a connection preface!
+    /// A frame was sent without first sending a connection preface.
     public struct MissingPreface: NIOHTTP2Error {
         private let file: String
         private let line: UInt
@@ -1388,7 +1387,7 @@ public enum NIOHTTP2Errors {
             }
         }
 
-        /// The name of the unrecognised pseudo-header field.
+        /// The name of the unrecognized pseudo-header field.
         public var name: String {
             get {
                 self.storage.value
@@ -1988,7 +1987,7 @@ public enum NIOHTTP2Errors {
     }
 
     /// A request header block contains a content length header with a malformed value
-    /// e.g. an unparsable string or an integer which cannot be represented by an Int
+    /// For example, an unparsable string or an integer that can't be represented by an `Int`.
     public struct ContentLengthHeaderMalformedValue: NIOHTTP2Error, InvalidContentLengthError {
         private let file: String
         private let line: UInt

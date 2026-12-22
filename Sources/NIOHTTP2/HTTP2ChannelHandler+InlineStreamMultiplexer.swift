@@ -227,18 +227,18 @@ extension NIOHTTP2Handler {
             self.eventLoop = eventLoop
         }
 
-        /// Create a new `Channel` for a new stream initiated by this peer.
+        /// Creates a channel for an outbound stream and completes the specified promise when active.
         ///
-        /// This method is intended for situations where the NIO application is initiating the stream. For clients,
-        /// this is for all request streams. For servers, this is for pushed streams.
+        /// Use this method when your NIO application initiates the stream (request streams for
+        /// clients, pushed streams for servers).
         ///
-        /// > Note: Resources for the stream will be freed after it has been closed.
+        /// > Note: Stream resources are freed after the stream closes.
         ///
         /// - Parameters:
-        ///   - promise: An `EventLoopPromise` that will be succeeded with the new activated channel, or
-        ///         failed if an error occurs.
-        ///   - streamStateInitializer: A callback that will be invoked to allow you to configure the
-        ///         `ChannelPipeline` for the newly created channel.
+        ///   - promise: An `EventLoopPromise` fulfilled with the activated `Channel`, or failed if
+        ///     an error occurs.
+        ///   - streamStateInitializer: A callback that configures the `ChannelPipeline` for the new
+        ///     channel.
         public func createStreamChannel(
             promise: EventLoopPromise<Channel>?,
             _ streamStateInitializer: @escaping StreamInitializer
@@ -246,16 +246,17 @@ extension NIOHTTP2Handler {
             self.inlineStreamMultiplexer.createStreamChannel(promise: promise, streamStateInitializer)
         }
 
-        /// Create a new `Channel` for a new stream initiated by this peer.
+        /// Creates a channel for an outbound stream and returns a future fulfilled when it activates.
         ///
-        /// This method is intended for situations where the NIO application is initiating the stream. For clients,
-        /// this is for all request streams. For servers, this is for pushed streams.
+        /// Use this method when your NIO application initiates the stream (request streams for
+        /// clients, pushed streams for servers).
         ///
-        /// > Note: Resources for the stream will be freed after it has been closed.
+        /// > Note: Stream resources are freed after the stream closes.
         ///
-        /// - Parameter streamStateInitializer: A callback that will be invoked to allow you to configure the
-        ///         `ChannelPipeline` for the newly created channel.
-        /// - Returns: An `EventLoopFuture` containing the created `Channel`, fulfilled after the supplied `streamStateInitializer` has been executed on it.
+        /// - Parameter streamStateInitializer: A callback that configures the `ChannelPipeline` for
+        ///   the new channel.
+        /// - Returns: An `EventLoopFuture` containing the created `Channel`, fulfilled after
+        ///   `streamStateInitializer` completes.
         public func createStreamChannel(
             _ streamStateInitializer: @escaping StreamInitializer
         ) -> EventLoopFuture<Channel> {
@@ -271,15 +272,11 @@ extension InlineStreamMultiplexer {
 }
 
 extension NIOHTTP2Handler {
-    /// A variant of `NIOHTTP2Handler.StreamMultiplexer` which creates a child channel for each HTTP/2 stream and
-    /// provides access to inbound HTTP/2 streams.
+    /// An async stream multiplexer that creates child channels and exposes inbound HTTP/2 streams.
     ///
-    /// In general in NIO applications it is helpful to consider each HTTP/2 stream as an
-    /// independent stream of HTTP/2 frames. This multiplexer achieves this by creating a
-    /// number of in-memory `HTTP2StreamChannel` objects, one for each stream. These operate
-    /// on ``HTTP2Frame/FramePayload`` objects as their base communication
-    /// atom, as opposed to the regular NIO `SelectableChannel` objects which use `ByteBuffer`
-    /// and `IOData`.
+    /// A variant of `NIOHTTP2Handler.StreamMultiplexer` that models each HTTP/2 stream as an
+    /// in-memory `HTTP2StreamChannel` operating on ``HTTP2Frame/FramePayload`` values rather than
+    /// `ByteBuffer` and `IOData`.
     ///
     /// Inbound (remotely-initiated) streams are accessible via the ``inbound`` property, having been initialized and
     /// returned as the `InboundStreamOutput` type.
