@@ -16,7 +16,7 @@ import NIOCore
 
 public protocol NIOHPACKError: Error, Equatable {}
 
-/// Errors that `NIOHPACK` throws while encoding or decoding header blocks.
+/// Errors that NIOHPACK throws while encoding or decoding header blocks.
 public enum NIOHPACKErrors: Sendable {
     /// An error indicating that an indexed header referenced an index outside the header tables.
     public struct InvalidHeaderIndex: NIOHPACKError {

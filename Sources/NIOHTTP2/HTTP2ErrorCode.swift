@@ -56,7 +56,7 @@ public struct HTTP2ErrorCode: Sendable {
     /// The endpoint detected that its peer violated the flow-control protocol.
     public static let flowControlError = HTTP2ErrorCode(networkCode: 0x03)
 
-    /// The endpoint sent a `SETTINGS` frame but didn't receive a prompt response.
+    /// The endpoint sent a SETTINGS frame but didn't receive a prompt response.
     public static let settingsTimeout = HTTP2ErrorCode(networkCode: 0x04)
 
     /// The endpoint received a frame after a stream was half-closed.
@@ -74,7 +74,7 @@ public struct HTTP2ErrorCode: Sendable {
     /// The endpoint can't maintain the header compression context for the connection.
     public static let compressionError = HTTP2ErrorCode(networkCode: 0x09)
 
-    /// The connection established for a `CONNECT` request was reset or closed abnormally.
+    /// The connection established for a CONNECT request was reset or closed abnormally.
     public static let connectError = HTTP2ErrorCode(networkCode: 0x0a)
 
     /// The endpoint detected that its peer exhibits behavior that might generate excessive load.

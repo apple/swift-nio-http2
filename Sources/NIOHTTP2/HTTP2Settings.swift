@@ -45,25 +45,39 @@ public struct HTTP2SettingsParameter: Sendable {
         self.networkRepresentation = value
     }
 
-    /// The maximum size of the header compression table (`SETTINGS_HEADER_TABLE_SIZE`).
+    /// The maximum size of the header compression table.
+    ///
+    /// Corresponds to `SETTINGS_HEADER_TABLE_SIZE`.
     public static let headerTableSize = HTTP2SettingsParameter(1)
 
-    /// Controls whether server push is enabled (`SETTINGS_ENABLE_PUSH`).
+    /// Controls whether server push is enabled.
+    ///
+    /// Corresponds to `SETTINGS_ENABLE_PUSH`.
     public static let enablePush = HTTP2SettingsParameter(2)
 
-    /// The maximum number of concurrent streams (`SETTINGS_MAX_CONCURRENT_STREAMS`).
+    /// The maximum number of concurrent streams.
+    ///
+    /// Corresponds to `SETTINGS_MAX_CONCURRENT_STREAMS`.
     public static let maxConcurrentStreams = HTTP2SettingsParameter(3)
 
-    /// The initial stream-level flow-control window size (`SETTINGS_INITIAL_WINDOW_SIZE`).
+    /// The initial stream-level flow-control window size.
+    ///
+    /// Corresponds to `SETTINGS_INITIAL_WINDOW_SIZE`.
     public static let initialWindowSize = HTTP2SettingsParameter(4)
 
-    /// The largest frame payload size the sender accepts (`SETTINGS_MAX_FRAME_SIZE`).
+    /// The largest frame payload size the sender accepts.
+    ///
+    /// Corresponds to `SETTINGS_MAX_FRAME_SIZE`.
     public static let maxFrameSize = HTTP2SettingsParameter(5)
 
-    /// The maximum header list size the sender accepts (`SETTINGS_MAX_HEADER_LIST_SIZE`).
+    /// The maximum header list size the sender accepts.
+    ///
+    /// Corresponds to `SETTINGS_MAX_HEADER_LIST_SIZE`.
     public static let maxHeaderListSize = HTTP2SettingsParameter(6)
 
-    /// Controls support for the Extended CONNECT protocol from RFC 8441 (`SETTINGS_ENABLE_CONNECT_PROTOCOL`).
+    /// Controls support for the Extended CONNECT protocol from RFC 8441.
+    ///
+    /// Corresponds to `SETTINGS_ENABLE_CONNECT_PROTOCOL`.
     public static let enableConnectProtocol = HTTP2SettingsParameter(8)
 }
 
