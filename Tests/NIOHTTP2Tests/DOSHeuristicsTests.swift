@@ -219,6 +219,34 @@ struct DOSHeuristicsTests {
             try dosHeuristics.process(self.controlFrames[0])
         }
     }
+
+    private func dataFrame(payloadSize: Int) -> HTTP2Frame {
+        let buffer = ByteBuffer(repeating: 0, count: payloadSize)
+        return HTTP2Frame(streamID: 1, payload: .data(.init(data: .byteBuffer(buffer), endStream: false)))
+    }
+
+    @Test
+    func testEmptyDataFramesSeparatedByPayloadDataFramesArePermitted() throws {
+        var (dosHeuristics, _) = self.makeDOSHeuristics(maximumSequentialEmptyDataFrames: 1)
+
+        // A payload DATA frame does useful work, so the empty frames in between are never in a row.
+        for _ in 0..<10 {
+            try dosHeuristics.process(self.dataFrame(payloadSize: 8))
+            try dosHeuristics.process(self.dataFrame(payloadSize: 0))
+        }
+    }
+
+    @Test
+    func testSequentialEmptyDataFramesAfterPayloadDataFrameAreForbidden() throws {
+        var (dosHeuristics, _) = self.makeDOSHeuristics(maximumSequentialEmptyDataFrames: 1)
+
+        try dosHeuristics.process(self.dataFrame(payloadSize: 8))
+        try dosHeuristics.process(self.dataFrame(payloadSize: 0))
+
+        #expect(throws: NIOHTTP2Errors.ExcessiveEmptyDataFrames.self) {
+            try dosHeuristics.process(self.dataFrame(payloadSize: 0))
+        }
+    }
 }
 
 class TestClock: NIODeadlineClock {
