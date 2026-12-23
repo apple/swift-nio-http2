@@ -634,6 +634,7 @@ struct HTTP2FrameDecoder {
         }
 
         mutating func process(
+            maxFrameSize: UInt32,
             maxHeaderListSize: Int,
             maximumSequentialContinuationFrames: Int
         ) throws -> AccumulatingContinuationPayloadParserState? {
@@ -641,6 +642,11 @@ struct HTTP2FrameDecoder {
             // are arriving. Wait for them.
             guard let header = self.incomingPayload.readFrameHeader() else {
                 return nil
+            }
+
+            // Confirm that SETTINGS_MAX_FRAME_SIZE is respected.
+            guard header.length <= maxFrameSize else {
+                throw InternalError.codecError(code: .frameSizeError)
             }
 
             // incoming frame: should be CONTINUATION
@@ -1065,6 +1071,7 @@ struct HTTP2FrameDecoder {
             }
 
         case .accumulatingHeaderBlockFragments(var state):
+            let maxFrameSize = self.maxFrameSize
             let maxHeaderListSize = self.headerDecoder.maxHeaderListSize
             let maximumSequentialContinuationFrames = self.maximumSequentialContinuationFrames
 
@@ -1072,6 +1079,7 @@ struct HTTP2FrameDecoder {
                 let result = Result<ParseResult, Error> {
                     guard
                         let processResult = try state.process(
+                            maxFrameSize: maxFrameSize,
                             maxHeaderListSize: maxHeaderListSize,
                             maximumSequentialContinuationFrames: maximumSequentialContinuationFrames
                         )

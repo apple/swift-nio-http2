@@ -2135,6 +2135,134 @@ class HTTP2FrameParserTests: XCTestCase {
         self.assertEqualFrames(frame, expectedFrame)
     }
 
+    func testContinuationFrameExceedingMaxFrameSizeIsRejected() throws {
+        // Both default maxHeaderListSize (16384) and raised maxHeaderListSize (65536) must
+        // reject a 16385-byte CONTINUATION frame with FRAME_SIZE_ERROR rather than
+        // ExcessivelyLargeHeaderBlock.
+        for maxHeaderListSize in [nil, 65_536] {
+            var decoder = HTTP2FrameDecoder(
+                allocator: self.allocator,
+                expectClientMagic: false,
+                maximumSequentialContinuationFrames: self.maximumSequentialContinuationFrames
+            )
+            if let maxHeaderListSize {
+                decoder.headerDecoder.maxHeaderListSize = maxHeaderListSize
+            }
+
+            let headersFrameBytes: [UInt8] = [
+                0x00, 0x00, 0x00,  // 3-byte payload length (0 bytes)
+                0x01,  // 1-byte frame type (HEADERS)
+                0x00,  // 1-byte flags (no END_HEADERS)
+                0x00, 0x00, 0x00, 0x01,  // 4-byte stream identifier
+            ]
+            decoder.append(bytes: self.byteBuffer(withBytes: headersFrameBytes))
+            XCTAssertNil(try decoder.nextFrame())
+
+            let continuationFrameBytes: [UInt8] = [
+                0x00, 0x40, 0x01,  // 3-byte payload length (16385 bytes > default 16384 maxFrameSize)
+                0x09,  // 1-byte frame type (CONTINUATION)
+                0x04,  // 1-byte flags (END_HEADERS)
+                0x00, 0x00, 0x00, 0x01,  // 4-byte stream identifier
+            ]
+            decoder.append(bytes: self.byteBuffer(withBytes: continuationFrameBytes))
+
+            XCTAssertThrowsError(try decoder.nextFrame()) { error in
+                XCTAssertEqual(error as? InternalError, InternalError.codecError(code: .frameSizeError))
+            }
+        }
+    }
+
+    func testContinuationFrameWithRaisedMaxFrameSize() throws {
+        let raisedMaxFrameSize = 20_000
+        let headers = HPACKHeaders([
+            (":method", "GET"),
+            (":path", "/"),
+            (":scheme", "https"),
+            (":authority", "example.com"),
+            ("x-padding", String(repeating: "a", count: raisedMaxFrameSize * 2)),
+        ])
+        var encoder = HPACKEncoder(allocator: self.allocator)
+        try encoder.beginEncoding(allocator: self.allocator)
+        try encoder.append(headers: headers)
+        var encoded = try encoder.endEncoding()
+        let totalEncodedBytes = encoded.readableBytes
+        XCTAssertGreaterThan(totalEncodedBytes, raisedMaxFrameSize)
+
+        let firstFragmentLength = totalEncodedBytes - raisedMaxFrameSize
+        var firstFragment = encoded.readSlice(length: firstFragmentLength)!
+        var secondFragment = encoded.readSlice(length: raisedMaxFrameSize)!
+
+        // Non-empty HEADERS + CONTINUATION of exact length == raisedMaxFrameSize must be accepted.
+        var acceptingDecoder = HTTP2FrameDecoder(
+            allocator: self.allocator,
+            expectClientMagic: false,
+            maximumSequentialContinuationFrames: self.maximumSequentialContinuationFrames
+        )
+        acceptingDecoder.maxFrameSize = UInt32(raisedMaxFrameSize)
+        acceptingDecoder.headerDecoder.maxHeaderListSize = 65_536
+
+        var buf = self.allocator.buffer(capacity: totalEncodedBytes + 18)
+        buf.writeBytes([
+            UInt8((firstFragmentLength >> 16) & 0xff),
+            UInt8((firstFragmentLength >> 8) & 0xff),
+            UInt8(firstFragmentLength & 0xff),
+            0x01,  // HEADERS
+            0x00,  // no END_HEADERS
+            0x00, 0x00, 0x00, 0x01,
+        ])
+        buf.writeBuffer(&firstFragment)
+        buf.writeBytes([
+            UInt8((raisedMaxFrameSize >> 16) & 0xff),
+            UInt8((raisedMaxFrameSize >> 8) & 0xff),
+            UInt8(raisedMaxFrameSize & 0xff),
+            0x09,  // CONTINUATION
+            0x04,  // END_HEADERS
+            0x00, 0x00, 0x00, 0x01,
+        ])
+        buf.writeBuffer(&secondFragment)
+
+        acceptingDecoder.append(bytes: buf)
+        let frame = try XCTUnwrap(try acceptingDecoder.nextFrame()?.0)
+        self.assertEqualFrames(
+            frame,
+            HTTP2Frame(streamID: HTTP2StreamID(1), payload: .headers(.init(headers: headers)))
+        )
+
+        // CONTINUATION of length == raisedMaxFrameSize + 1 must be rejected with FRAME_SIZE_ERROR.
+        var rejectingDecoder = HTTP2FrameDecoder(
+            allocator: self.allocator,
+            expectClientMagic: false,
+            maximumSequentialContinuationFrames: self.maximumSequentialContinuationFrames
+        )
+        rejectingDecoder.maxFrameSize = UInt32(raisedMaxFrameSize)
+        rejectingDecoder.headerDecoder.maxHeaderListSize = 65_536
+
+        let headersFrameBytes: [UInt8] = [
+            0x00, 0x00, 0x01,  // 1-byte non-empty HEADERS payload
+            0x01,  // HEADERS
+            0x00,  // no END_HEADERS
+            0x00, 0x00, 0x00, 0x01,
+            0x82,  // indexed :method: GET
+        ]
+        rejectingDecoder.append(bytes: self.byteBuffer(withBytes: headersFrameBytes))
+        XCTAssertNil(try rejectingDecoder.nextFrame())
+
+        let oversizedLength = raisedMaxFrameSize + 1
+        let oversizedContinuationHeader: [UInt8] = [
+            UInt8((oversizedLength >> 16) & 0xff),
+            UInt8((oversizedLength >> 8) & 0xff),
+            UInt8(oversizedLength & 0xff),
+            0x09,  // CONTINUATION
+            0x04,  // END_HEADERS
+            0x00, 0x00, 0x00, 0x01,
+        ]
+        rejectingDecoder.append(bytes: self.byteBuffer(withBytes: oversizedContinuationHeader))
+
+        XCTAssertThrowsError(try rejectingDecoder.nextFrame()) { error in
+            XCTAssertEqual(error as? InternalError, InternalError.codecError(code: .frameSizeError))
+        }
+    }
+
     func testUnsolicitedContinuationFrame() throws {
         var headers = self.byteBuffer(withBytes: self.simpleHeadersEncoded)
 
