@@ -14,17 +14,18 @@
 
 import NIOCore
 
-/// The opaque data contained in a HTTP/2 `PING` frame.
+/// The opaque 8-byte payload contained in an HTTP/2 ping frame.
 ///
-/// A HTTP/2 ping frame must contain 8 bytes of opaque data that is controlled entirely by the sender.
-/// This data type encapsulates those 8 bytes while providing a friendly interface for them.
+/// An HTTP/2 `PING` frame carries 8 bytes of opaque data controlled by the sender.
+/// ``HTTP2PingData`` encapsulates those 8 bytes with tuple, integer, and collection accessors.
 public struct HTTP2PingData: Sendable {
-    /// The underlying bytes to be sent to the wire. These are in network byte order.
+    /// The underlying bytes sent on the wire, in network byte order.
     public var bytes: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8)
 
-    /// Exposes the ``HTTP2PingData`` as an unsigned 64-bit integer. This property will perform any
-    /// endianness transition that is required, meaning that there is no need to byte swap the result
-    /// or before setting this property.
+    /// The ping payload represented as an unsigned 64-bit integer.
+    ///
+    /// Automatically converts between host and network byte order, so you don't need to byte-swap
+    /// values before setting or after reading this property.
     public var integer: UInt64 {
         // Note: this is the safest way to do this, because it automatically does the right thing
         // from a byte order perspective. It's not necessarily the fastest though, and it's definitely
@@ -50,18 +51,18 @@ public struct HTTP2PingData: Sendable {
         }
     }
 
-    /// Create a new, blank, ``HTTP2PingData``.
+    /// Creates a zero-initialized ping payload.
     public init() {
         self.bytes = (0, 0, 0, 0, 0, 0, 0, 0)
     }
 
-    /// Create a ``HTTP2PingData`` containing the 64-bit integer provided in network byte order.
+    /// Creates a ping payload containing the specified 64-bit integer in network byte order.
     public init(withInteger integer: UInt64) {
         self.init()
         self.integer = integer
     }
 
-    /// Create a ``HTTP2PingData`` from a tuple of bytes.
+    /// Creates a ping payload from an 8-byte tuple in network byte order.
     public init(withTuple tuple: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8)) {
         self.bytes = tuple
     }

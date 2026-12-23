@@ -156,14 +156,14 @@ extension ByteBuffer {
     }
 }
 
-/// Errors that may be encountered by the Huffman decoder.
+/// Errors that the Huffman decoder can throw.
 public enum HuffmanDecodeError {
-    /// The decoder entered an invalid state. Usually this means invalid input.
+    /// The decoder entered an invalid state, typically due to malformed input.
     public struct InvalidState: NIOHPACKError {
         fileprivate init() {}
     }
 
-    /// The output data could not be validated as UTF-8.
+    /// The decoded output bytes aren't valid UTF-8.
     public struct InvalidUTF8: NIOHPACKError {
         fileprivate init() {}
     }

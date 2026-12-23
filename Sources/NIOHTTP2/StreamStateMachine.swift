@@ -15,13 +15,13 @@
 import NIOCore
 import NIOHPACK
 
-/// A HTTP/2 protocol implementation is fundamentally built on top of two interlocking finite
+/// An HTTP/2 protocol implementation is fundamentally built on top of two interlocking finite
 /// state machines. The full description of this is in ConnectionStateMachine.swift.
 ///
-/// This file contains the implementation of the per-stream state machine. A HTTP/2 stream goes
+/// This file contains the implementation of the per-stream state machine. An HTTP/2 stream goes
 /// through a number of states in its lifecycle, and the specific states it passes through depend
 /// on how the stream is created and what it is for. RFC 7540 claims to have a state machine
-/// diagram for a HTTP/2 stream, which I have reproduced below:
+/// diagram for an HTTP/2 stream, which I have reproduced below:
 ///
 ///                                +--------+
 ///                        send PP |        | recv PP

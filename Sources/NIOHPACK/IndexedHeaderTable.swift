@@ -35,12 +35,13 @@ public struct IndexedHeaderTable {
         self.allocator = allocator
     }
 
-    /// Obtains the header key/value pair at the given index within the table.
+    /// Returns the header name-value pair at the specified 1-based index.
     ///
-    /// - note: Per RFC 7541, this uses a *1-based* index.
-    /// - Parameter index: The index to query.
+    /// > Note: Per RFC 7541, `index` is 1-based.
+    ///
+    /// - Parameter index: The 1-based index to query.
     /// - Returns: A tuple containing the name and value of the stored header.
-    /// - Throws: `NIOHPACKErrors.InvalidHeaderIndex` if the supplied index was invalid.
+    /// - Throws: `NIOHPACKErrors.InvalidHeaderIndex` if `index` is out of bounds.
     public func header(at index: Int) throws -> (name: String, value: String) {
         let result: HeaderTableEntry
         if index < self.staticTable.count {
@@ -57,15 +58,15 @@ public struct IndexedHeaderTable {
         return (name: result.name, value: result.value)
     }
 
-    /// Obtains the header key/value pair at the given index within the table as sequences of
-    /// raw bytes.
+    /// Returns the header name-value pair at the specified 1-based index as raw byte views.
     ///
-    /// Now deprecated in favour of the method that uses Strings to avoid allocations.
+    /// Prefer ``header(at:)``, which returns `String` values directly without allocating buffers.
     ///
-    /// - note: Per RFC 7541, this uses a *1-based* index.
-    /// - Parameter index: The index to query.
-    /// - Returns: A tuple containing the name and value of the stored header.
-    /// - Throws: `NIOHPACKErrors.InvalidHeaderIndex` if the supplied index was invalid.
+    /// > Note: Per RFC 7541, `index` is 1-based.
+    ///
+    /// - Parameter index: The 1-based index to query.
+    /// - Returns: A tuple containing the name and value byte views of the stored header.
+    /// - Throws: `NIOHPACKErrors.InvalidHeaderIndex` if `index` is out of bounds.
     @available(*, deprecated, renamed: "header(at:)")
     public func headerViews(at index: Int) throws -> (name: ByteBufferView, value: ByteBufferView) {
         let (name, value) = try self.header(at: index)
@@ -78,16 +79,16 @@ public struct IndexedHeaderTable {
         return (nameBuffer.readableBytesView, valueBuffer.readableBytesView)
     }
 
-    /// Searches the table to locate an existing header with the given name and value. If
-    /// no item exists that contains a matching value, it will return the index of the first
-    /// item with a matching header name instead, to be encoded as index+value.
+    /// Searches the table for an existing header matching the specified name and optional value.
+    ///
+    /// If no entry matches both name and value, returns the index of the first entry matching `name`
+    /// with `matchesValue` set to `false`.
     ///
     /// - Parameters:
     ///   - name: The name of the header to locate.
-    ///   - value: The value for which to search.
-    /// - Returns: A tuple containing the index of any located header, and a boolean indicating
-    ///            whether the item at that index also contains a matching value. Returns `nil`
-    ///            if no match could be found.
+    ///   - value: The optional value to match.
+    /// - Returns: A tuple containing the index of the matching header and a Boolean value indicating
+    ///   whether its value also matched, or `nil` if no matching header name exists.
     public func firstHeaderMatch(for name: String, value: String?) -> (index: Int, matchesValue: Bool)? {
         var firstHeaderIndex: Int? = nil
 
@@ -148,19 +149,15 @@ public struct IndexedHeaderTable {
         self.dynamicTable.addHeader(named: name, value: value)
     }
 
-    /// Appends a header to the table.
+    /// Appends a header from byte sequences to the table.
     ///
-    /// This call may result in an empty table, as per RFC 7541 § 4.4:
-    /// > "It is not an error to attempt to add an entry that is larger than the maximum size;
-    /// > an attempt to add an entry larger than the maximum size causes the table to be
-    /// > emptied of all existing entries and results in an empty table."
-    ///
-    /// This method is deprecated in favour of the version that takes Strings, as that version performs
-    /// better.
+    /// Per RFC 7541 §4.4, adding an entry larger than the maximum size empties the table rather
+    /// than throwing an error. Prefer ``add(headerNamed:value:)`` taking `String` arguments for
+    /// better performance.
     ///
     /// - Parameters:
-    ///   - name: A sequence of contiguous bytes containing the name of the header to insert.
-    ///   - value: A sequence of contiguous bytes containing the value of the header to insert.
+    ///   - name: A collection of bytes containing the header name.
+    ///   - value: A collection of bytes containing the header value.
     @available(*, deprecated, renamed: "add(headerNamed:value:)")
     public mutating func add<Name: Collection, Value: Collection>(headerNamed name: Name, value: Value) throws
     where Name.Element == UInt8, Value.Element == UInt8 {

@@ -47,7 +47,7 @@ private struct BaseClientCodec {
     ///   - normalizeHTTPHeaders: Whether to automatically normalize the HTTP headers to be suitable for HTTP/2.
     ///                            The normalization will for example lower-case all header names (as required by the
     ///                            HTTP/2 spec) and remove headers that are unsuitable for HTTP/2 such as
-    ///                            headers related to HTTP/1's keep-alive behaviour. Unless you are sure that all your
+    ///                            headers related to HTTP/1's keep-alive behavior. Unless you are sure that all your
     ///                            headers conform to the HTTP/2 spec, you should leave this parameter set to `true`.
     fileprivate init(httpProtocol: HTTP2FramePayloadToHTTP1ClientCodec.HTTPProtocol, normalizeHTTPHeaders: Bool) {
         self.normalizeHTTPHeaders = normalizeHTTPHeaders
@@ -202,7 +202,7 @@ private struct BaseClientCodec {
 /// and vice versa, for use on the client side.
 ///
 /// This channel handler should be used alongside the ``HTTP2StreamMultiplexer`` to
-/// help provide a HTTP/1.1-like abstraction on top of a HTTP/2 multiplexed
+/// help provide an HTTP/1.1-like abstraction on top of an HTTP/2 multiplexed
 /// connection.
 @available(*, deprecated, renamed: "HTTP2FramePayloadToHTTP1ClientCodec")
 public final class HTTP2ToHTTP1ClientCodec: ChannelInboundHandler, ChannelOutboundHandler {
@@ -226,7 +226,7 @@ public final class HTTP2ToHTTP1ClientCodec: ChannelInboundHandler, ChannelOutbou
     ///   - normalizeHTTPHeaders: Whether to automatically normalize the HTTP headers to be suitable for HTTP/2.
     ///                            The normalization will for example lower-case all header names (as required by the
     ///                            HTTP/2 spec) and remove headers that are unsuitable for HTTP/2 such as
-    ///                            headers related to HTTP/1's keep-alive behaviour. Unless you are sure that all your
+    ///                            headers related to HTTP/1's keep-alive behavior. Unless you are sure that all your
     ///                            headers conform to the HTTP/2 spec, you should leave this parameter set to `true`.
     public init(streamID: HTTP2StreamID, httpProtocol: HTTPProtocol, normalizeHTTPHeaders: Bool) {
         self.streamID = streamID
@@ -299,7 +299,7 @@ extension HTTP2ToHTTP1ClientCodec: Sendable {}
 /// and vice versa, for use on the client side.
 ///
 /// This channel handler should be used alongside the ``HTTP2StreamMultiplexer`` to
-/// help provide a HTTP/1.1-like abstraction on top of a HTTP/2 multiplexed
+/// help provide an HTTP/1.1-like abstraction on top of an HTTP/2 multiplexed
 /// connection.
 ///
 /// This handler uses ``HTTP2Frame/FramePayload`` as its HTTP/2 currency type.
@@ -325,7 +325,7 @@ public final class HTTP2FramePayloadToHTTP1ClientCodec: ChannelInboundHandler, C
     ///   - normalizeHTTPHeaders: Whether to automatically normalize the HTTP headers to be suitable for HTTP/2.
     ///                            The normalization will for example lower-case all header names (as required by the
     ///                            HTTP/2 spec) and remove headers that are unsuitable for HTTP/2 such as
-    ///                            headers related to HTTP/1's keep-alive behaviour. Unless you are sure that all your
+    ///                            headers related to HTTP/1's keep-alive behavior. Unless you are sure that all your
     ///                            headers conform to the HTTP/2 spec, you should leave this parameter set to `true`.
     public init(httpProtocol: HTTPProtocol, normalizeHTTPHeaders: Bool = true) {
         self.baseCodec = BaseClientCodec(httpProtocol: httpProtocol, normalizeHTTPHeaders: normalizeHTTPHeaders)
@@ -473,7 +473,7 @@ private struct BaseServerCodec {
 /// and vice versa, for use on the server side.
 ///
 /// This channel handler should be used alongside the ``HTTP2StreamMultiplexer`` to
-/// help provide a HTTP/1.1-like abstraction on top of a HTTP/2 multiplexed
+/// help provide an HTTP/1.1-like abstraction on top of an HTTP/2 multiplexed
 /// connection.
 @available(*, deprecated, renamed: "HTTP2FramePayloadToHTTP1ServerCodec")
 public final class HTTP2ToHTTP1ServerCodec: ChannelInboundHandler, ChannelOutboundHandler {
@@ -493,7 +493,7 @@ public final class HTTP2ToHTTP1ServerCodec: ChannelInboundHandler, ChannelOutbou
     ///   - normalizeHTTPHeaders: Whether to automatically normalize the HTTP headers to be suitable for HTTP/2.
     ///                            The normalization will for example lower-case all header names (as required by the
     ///                            HTTP/2 spec) and remove headers that are unsuitable for HTTP/2 such as
-    ///                            headers related to HTTP/1's keep-alive behaviour. Unless you are sure that all your
+    ///                            headers related to HTTP/1's keep-alive behavior. Unless you are sure that all your
     ///                            headers conform to the HTTP/2 spec, you should leave this parameter set to `true`.
     public init(streamID: HTTP2StreamID, normalizeHTTPHeaders: Bool) {
         self.streamID = streamID
@@ -535,7 +535,7 @@ extension HTTP2ToHTTP1ServerCodec: Sendable {}
 /// and vice versa, for use on the server side.
 ///
 /// This channel handler should be used alongside the ``HTTP2StreamMultiplexer`` to
-/// help provide a HTTP/1.1-like abstraction on top of a HTTP/2 multiplexed
+/// help provide an HTTP/1.1-like abstraction on top of an HTTP/2 multiplexed
 /// connection.
 ///
 /// This handler uses ``HTTP2Frame/FramePayload`` as its HTTP/2 currency type.
@@ -554,7 +554,7 @@ public final class HTTP2FramePayloadToHTTP1ServerCodec: ChannelInboundHandler, C
     ///   - normalizeHTTPHeaders: Whether to automatically normalize the HTTP headers to be suitable for HTTP/2.
     ///                            The normalization will for example lower-case all header names (as required by the
     ///                            HTTP/2 spec) and remove headers that are unsuitable for HTTP/2 such as
-    ///                            headers related to HTTP/1's keep-alive behaviour. Unless you are sure that all your
+    ///                            headers related to HTTP/1's keep-alive behavior. Unless you are sure that all your
     ///                            headers conform to the HTTP/2 spec, you should leave this parameter set to `true`.
     public init(normalizeHTTPHeaders: Bool = true) {
         self.baseCodec = BaseServerCodec(normalizeHTTPHeaders: normalizeHTTPHeaders)

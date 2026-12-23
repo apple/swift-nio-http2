@@ -41,7 +41,7 @@ public typealias NIOChannelInitializer = @Sendable (Channel) -> EventLoopFuture<
 public typealias NIOChannelInitializerWithOutput<Output> = @Sendable (Channel) -> EventLoopFuture<Output>
 
 extension ChannelPipeline {
-    /// Configures a channel pipeline to perform a HTTP/2 secure upgrade.
+    /// Configures a channel pipeline to perform an HTTP/2 secure upgrade.
     ///
     /// HTTP/2 secure upgrade uses the Application Layer Protocol Negotiation TLS extension to
     /// negotiate the inner protocol as part of the TLS handshake. For this reason, until the TLS
@@ -111,7 +111,7 @@ extension Channel {
     ///
     /// In general this is not entirely useful by itself, as HTTP/2 is a negotiated protocol. This helper does not handle negotiation.
     /// Instead, this simply adds the handlers required to speak HTTP/2 after negotiation has completed, or when agreed by prior knowledge.
-    /// Whenever possible use this function to setup a HTTP/2 server pipeline, as it allows that pipeline to evolve without breaking your code.
+    /// Whenever possible use this function to set up an HTTP/2 server pipeline, as it allows that pipeline to evolve without breaking your code.
     ///
     /// - Parameters:
     ///   - mode: The mode this pipeline will operate in, server or client.
@@ -145,7 +145,7 @@ extension Channel {
     ///
     /// In general this is not entirely useful by itself, as HTTP/2 is a negotiated protocol. This helper does not handle negotiation.
     /// Instead, this simply adds the handlers required to speak HTTP/2 after negotiation has completed, or when agreed by prior knowledge.
-    /// Whenever possible use this function to setup a HTTP/2 server pipeline, as it allows that pipeline to evolve without breaking your code.
+    /// Whenever possible use this function to set up an HTTP/2 server pipeline, as it allows that pipeline to evolve without breaking your code.
     ///
     /// - Parameters:
     ///   - mode: The mode this pipeline will operate in, server or client.
@@ -198,7 +198,7 @@ extension Channel {
     ///
     /// In general this is not entirely useful by itself, as HTTP/2 is a negotiated protocol. This helper does not handle negotiation.
     /// Instead, this simply adds the handlers required to speak HTTP/2 after negotiation has completed, or when agreed by prior knowledge.
-    /// Whenever possible use this function to setup a HTTP/2 server pipeline, as it allows that pipeline to evolve without breaking your code.
+    /// Whenever possible use this function to set up an HTTP/2 server pipeline, as it allows that pipeline to evolve without breaking your code.
     ///
     /// - Parameters:
     ///   - mode: The mode this pipeline will operate in, server or client.
@@ -243,7 +243,7 @@ extension Channel {
     ///
     /// In general this is not entirely useful by itself, as HTTP/2 is a negotiated protocol. This helper does not handle negotiation.
     /// Instead, this simply adds the handler required to speak HTTP/2 after negotiation has completed, or when agreed by prior knowledge.
-    /// Whenever possible use this function to setup a HTTP/2 server pipeline, as it allows that pipeline to evolve without breaking your code.
+    /// Whenever possible use this function to set up an HTTP/2 server pipeline, as it allows that pipeline to evolve without breaking your code.
     ///
     /// - Parameters:
     ///   - mode: The mode this pipeline will operate in, server or client.
@@ -498,7 +498,7 @@ extension ChannelPipeline.SynchronousOperations {
     ///
     /// In general this is not entirely useful by itself, as HTTP/2 is a negotiated protocol. This helper does not handle negotiation.
     /// Instead, this simply adds the handler required to speak HTTP/2 after negotiation has completed, or when agreed by prior knowledge.
-    /// Whenever possible use this function to setup a HTTP/2 server pipeline, as it allows that pipeline to evolve without breaking your code.
+    /// Whenever possible use this function to set up an HTTP/2 server pipeline, as it allows that pipeline to evolve without breaking your code.
     ///
     /// - Parameters:
     ///   - mode: The mode this pipeline will operate in, server or client.
@@ -536,7 +536,7 @@ extension ChannelPipeline.SynchronousOperations {
     ///
     /// In general this is not entirely useful by itself, as HTTP/2 is a negotiated protocol. This helper does not handle negotiation.
     /// Instead, this simply adds the handlers required to speak HTTP/2 after negotiation has completed, or when agreed by prior knowledge.
-    /// Whenever possible use this function to setup a HTTP/2 server pipeline, as it allows that pipeline to evolve without breaking your code.
+    /// Whenever possible use this function to set up an HTTP/2 server pipeline, as it allows that pipeline to evolve without breaking your code.
     ///
     /// - Parameters:
     ///   - mode: The mode this pipeline will operate in, server or client.
@@ -577,7 +577,7 @@ extension Channel {
     ///
     /// In general this is not entirely useful by itself, as HTTP/2 is a negotiated protocol. This helper does not handle negotiation.
     /// Instead, this simply adds the handler required to speak HTTP/2 after negotiation has completed, or when agreed by prior knowledge.
-    /// Use this function to setup a HTTP/2 pipeline if you wish to use async sequence abstractions over inbound and outbound streams.
+    /// Use this function to set up an HTTP/2 pipeline if you wish to use async sequence abstractions over inbound and outbound streams.
     /// Using this rather than implementing a similar function yourself allows that pipeline to evolve without breaking your code.
     ///
     /// - Parameters:
@@ -606,7 +606,7 @@ extension Channel {
     ///
     /// In general this is not entirely useful by itself, as HTTP/2 is a negotiated protocol. This helper does not handle negotiation.
     /// Instead, this simply adds the handler required to speak HTTP/2 after negotiation has completed, or when agreed by prior knowledge.
-    /// Use this function to setup a HTTP/2 pipeline if you wish to use async sequence abstractions over inbound and outbound streams.
+    /// Use this function to set up an HTTP/2 pipeline if you wish to use async sequence abstractions over inbound and outbound streams.
     /// Using this rather than implementing a similar function yourself allows that pipeline to evolve without breaking your code.
     ///
     /// - Parameters:
@@ -817,7 +817,7 @@ extension ChannelPipeline.SynchronousOperations {
     ///
     /// In general this is not entirely useful by itself, as HTTP/2 is a negotiated protocol. This helper does not handle negotiation.
     /// Instead, this simply adds the handler required to speak HTTP/2 after negotiation has completed, or when agreed by prior knowledge.
-    /// Use this function to setup a HTTP/2 pipeline if you wish to use async sequence abstractions over inbound and outbound streams,
+    /// Use this function to set up an HTTP/2 pipeline if you wish to use async sequence abstractions over inbound and outbound streams,
     /// as it allows that pipeline to evolve without breaking your code.
     ///
     /// - Parameters:
@@ -848,7 +848,7 @@ extension ChannelPipeline.SynchronousOperations {
     ///
     /// In general this is not entirely useful by itself, as HTTP/2 is a negotiated protocol. This helper does not handle negotiation.
     /// Instead, this simply adds the handler required to speak HTTP/2 after negotiation has completed, or when agreed by prior knowledge.
-    /// Use this function to setup a HTTP/2 pipeline if you wish to use async sequence abstractions over inbound and outbound streams,
+    /// Use this function to set up an HTTP/2 pipeline if you wish to use async sequence abstractions over inbound and outbound streams,
     /// as it allows that pipeline to evolve without breaking your code.
     ///
     /// - Parameters:
@@ -882,7 +882,7 @@ extension ChannelPipeline.SynchronousOperations {
     ///
     /// In general this is not entirely useful by itself, as HTTP/2 is a negotiated protocol. This helper does not handle negotiation.
     /// Instead, this simply adds the handler required to speak HTTP/2 after negotiation has completed, or when agreed by prior knowledge.
-    /// Use this function to setup a HTTP/2 pipeline if you wish to use async sequence abstractions over inbound and outbound streams,
+    /// Use this function to set up an HTTP/2 pipeline if you wish to use async sequence abstractions over inbound and outbound streams,
     /// as it allows that pipeline to evolve without breaking your code.
     ///
     /// - Parameters:
@@ -935,7 +935,7 @@ extension ChannelPipeline.SynchronousOperations {
     ///
     /// In general this is not entirely useful by itself, as HTTP/2 is a negotiated protocol. This helper does not
     /// handle negotiation. Instead, this simply adds the handler required to speak HTTP/2 after negotiation has
-    /// completed, or when agreed by prior knowledge. Use this function to setup a HTTP/2 pipeline if you wish to use
+    /// completed, or when agreed by prior knowledge. Use this function to set up an HTTP/2 pipeline if you wish to use
     /// async sequence abstractions over inbound and outbound streams, as it allows that pipeline to evolve without
     /// breaking your code.
     ///

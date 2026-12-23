@@ -14,13 +14,13 @@
 
 import NIOCore
 
-/// A delegate which can be used with the ``NIOHTTP2Handler`` and its multiplexer.
+/// A delegate notified when the HTTP/2 stream multiplexer creates or closes streams.
 ///
-/// Delegates are called when the multiplexer creates or closes HTTP/2 streams.
+/// Use with ``NIOHTTP2Handler`` and its stream multiplexer.
 public protocol NIOHTTP2StreamDelegate: Sendable {
-    /// A new HTTP/2 stream was created with the given ID.
+    /// Notifies the delegate that the multiplexer created a new HTTP/2 stream with the specified ID.
     func streamCreated(_ id: HTTP2StreamID, channel: Channel)
 
-    /// An HTTP/2 stream with the given ID was closed.
+    /// Notifies the delegate that the HTTP/2 stream with the specified ID closed.
     func streamClosed(_ id: HTTP2StreamID, channel: Channel)
 }

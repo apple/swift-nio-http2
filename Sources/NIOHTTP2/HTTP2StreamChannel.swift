@@ -645,7 +645,7 @@ final class HTTP2StreamChannel: Channel, ChannelCore, @unchecked Sendable {
 
     /// Called when the channel was closed from the pipeline while the stream is still open.
     ///
-    /// Will emit a RST_STREAM frame in order to close the stream. Note that this function does not
+    /// Emits an `RST_STREAM` frame to close the stream. Note that this function doesn't
     /// directly close the stream: it waits until the stream closed notification is fired.
     private func closedWhileOpen() {
         precondition(self.state != .closed)

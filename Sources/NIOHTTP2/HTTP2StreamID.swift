@@ -16,55 +16,48 @@ import NIOCore
 
 /// A single HTTP/2 stream ID.
 ///
-/// Every stream in HTTP/2 has a unique 31-bit stream ID. This stream ID monotonically
-/// increases over the lifetime of the connection. While the stream ID is a 31-bit
-/// integer on the wire, it does not meaningfully *behave* like a 31-bit integer: it is
-/// not reasonable to perform mathematics on it, for example.
-///
-/// For this reason, SwiftNIO encapsulates the idea of this type into the HTTP2StreamID
-/// structure.
+/// Every stream in HTTP/2 has a unique 31-bit stream ID that monotonically increases over the
+/// lifetime of the connection. Although it is a 31-bit integer on the wire, it doesn't behave like
+/// an arithmetic integer, so SwiftNIO encapsulates it in ``HTTP2StreamID``.
 public struct HTTP2StreamID: Sendable {
-    /// The stream ID as a 32 bit integer that will be sent on the network. This will
-    /// always be positive.
+    /// The stream ID as a positive 32-bit integer sent on the network.
     internal var networkStreamID: Int32
 
-    /// The root stream on a HTTP/2 connection, stream 0.
+    /// The root stream on an HTTP/2 connection (stream 0).
     ///
-    /// This can safely be used across all connections to identify stream 0.
+    /// Safe to use across all connections to identify stream 0.
     public static let rootStream: HTTP2StreamID = 0
 
-    /// The largest possible stream ID on a HTTP/2 connection.
+    /// The largest possible stream ID on an HTTP/2 connection.
     ///
-    /// This should not usually be used to manage a specific stream. Instead, it's a sentinel
-    /// that can be used to "quiesce" a HTTP/2 connection on a GOAWAY frame.
+    /// Don't use this value to manage a specific stream; use it as a sentinel to “quiesce” an
+    /// HTTP/2 connection in a `GOAWAY` frame.
     public static let maxID: HTTP2StreamID = HTTP2StreamID(Int32.max)
 
-    /// Returns a boolean indicating whether this stream ID relates to a client initiated stream.
+    /// A Boolean value that indicates whether this stream ID belongs to a client-initiated stream.
     public var isClientInitiated: Bool {
         self.networkStreamID % 2 == 1
     }
 
-    /// Returns a boolean indicating whether this stream ID relates to a server initiated stream.
+    /// A Boolean value that indicates whether this stream ID belongs to a server-initiated stream.
     public var isServerInitiated: Bool {
         // Noone may initiate the root stream.
         self.networkStreamID % 2 == 0 && self != .rootStream
     }
 
-    /// Create a ``HTTP2StreamID`` for a specific integer value.
+    /// Creates a stream ID from a signed integer value.
     public init(_ integerID: Int) {
         precondition(integerID >= 0 && integerID <= Int32.max, "\(integerID) is not a valid HTTP/2 stream ID value")
         self.networkStreamID = Int32(integerID)
     }
 
-    /// Create a ``HTTP2StreamID`` for a specific integer value.
+    /// Creates a stream ID from a 32-bit signed integer value.
     public init(_ integerID: Int32) {
         precondition(integerID >= 0, "\(integerID) is not a valid HTTP/2 stream ID value")
         self.networkStreamID = integerID
     }
 
-    /// Create a ``HTTP2StreamID`` from a 32-bit value received as part of a frame.
-    ///
-    /// This will ignore the most significant bit of the provided value.
+    /// Creates a stream ID from a 32-bit value received in a frame, ignoring the most significant bit.
     internal init(networkID: UInt32) {
         self.networkStreamID = Int32(networkID & ~0x8000_0000)
     }
@@ -127,21 +120,21 @@ extension HTTP2StreamID: Strideable {
 
 // MARK:- Helper initializers for integer conversion.
 extension Int {
-    /// Create an Int holding the integer value of this streamID.
+    /// Creates an integer holding the numeric value of the specified HTTP/2 stream ID.
     public init(_ http2StreamID: HTTP2StreamID) {
         self = Int(http2StreamID.networkStreamID)
     }
 }
 
 extension Int32 {
-    /// Create an Int32 holding the integer value of this streamID.
+    /// Creates a 32-bit signed integer holding the numeric value of the specified HTTP/2 stream ID.
     public init(_ http2StreamID: HTTP2StreamID) {
         self = http2StreamID.networkStreamID
     }
 }
 
 extension UInt32 {
-    /// Create a UInt32 holding the integer value of this streamID.
+    /// Creates a 32-bit unsigned integer holding the numeric value of the specified HTTP/2 stream ID.
     init(_ http2StreamID: HTTP2StreamID) {
         self = UInt32(http2StreamID.networkStreamID)
     }

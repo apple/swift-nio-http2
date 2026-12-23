@@ -14,19 +14,19 @@
 
 import NIOCore
 
-/// A ``StreamClosedEvent`` is fired whenever a stream is closed.
+/// An event fired whenever an HTTP/2 stream closes.
 ///
-/// This event is fired whether the stream is closed normally, or via `RST_STREAM`,
-/// or via `GOAWAY`. Normal closure is indicated by having ``reason`` be `nil`. In the
-/// case of closure by `GOAWAY` the ``reason`` is always ``HTTP2ErrorCode/refusedStream``,
-/// indicating that the remote peer has not processed this stream. In the case of
-/// `RST_STREAM`, the ``reason`` contains the error code sent by the peer in the `RST_STREAM` frame.
+/// Fires whether the stream closes normally, through `RST_STREAM`, or through `GOAWAY`. Normal
+/// closure sets ``reason`` to `nil`. Closure by `GOAWAY` sets ``reason`` to
+/// ``HTTP2ErrorCode/refusedStream``, indicating that the remote peer didn't process the stream.
+/// Closure by `RST_STREAM` sets ``reason`` to the error code sent in the `RST_STREAM` frame.
 public struct StreamClosedEvent: Sendable {
-    /// The stream ID of the stream that is closed.
+    /// The stream ID of the closed stream.
     public let streamID: HTTP2StreamID
 
-    /// The reason for the stream closure. `nil` if the stream was closed without
-    /// error. Otherwise, ``HTTP2ErrorCode`` indicating why the stream was closed.
+    /// The reason for stream closure, or nil if the stream closed without error.
+    ///
+    /// When non-nil, this ``HTTP2ErrorCode`` indicates why the stream closed.
     public let reason: HTTP2ErrorCode?
 
     public init(streamID: HTTP2StreamID, reason: HTTP2ErrorCode?) {
@@ -37,15 +37,17 @@ public struct StreamClosedEvent: Sendable {
 
 extension StreamClosedEvent: Hashable {}
 
-/// A ``NIOHTTP2WindowUpdatedEvent`` is fired whenever a flow control window is changed.
-/// This includes changes on the connection flow control window, which is signalled by
-/// this event having ``streamID`` set to ``HTTP2StreamID/rootStream``.
+/// An event fired whenever an HTTP/2 flow control window changes.
+///
+/// Includes changes to the connection flow control window, signaled by ``streamID`` equal to
+/// ``HTTP2StreamID/rootStream``.
 public struct NIOHTTP2WindowUpdatedEvent: Sendable {
-    /// The stream ID of the window that has been changed. May be ``HTTP2StreamID/rootStream``, in which
-    /// case the connection window has changed.
+    /// The stream ID whose window changed, or the root stream if the connection window changed.
+    ///
+    /// Equal to ``HTTP2StreamID/rootStream`` for connection-level window updates.
     public let streamID: HTTP2StreamID
 
-    /// The new inbound window size for this stream, if any. May be nil if this stream is half-closed.
+    /// The new inbound window size for this stream, or nil if this stream is half-closed.
     public var inboundWindowSize: Int? {
         get {
             self._inboundWindowSize.map { Int($0) }
@@ -55,7 +57,7 @@ public struct NIOHTTP2WindowUpdatedEvent: Sendable {
         }
     }
 
-    /// The new outbound window size for this stream, if any. May be nil if this stream is half-closed.
+    /// The new outbound window size for this stream, or nil if this stream is half-closed.
     public var outboundWindowSize: Int? {
         get {
             self._outboundWindowSize.map { Int($0) }
@@ -84,21 +86,21 @@ public struct NIOHTTP2WindowUpdatedEvent: Sendable {
 
 extension NIOHTTP2WindowUpdatedEvent: Hashable {}
 
-/// A ``NIOHTTP2StreamCreatedEvent`` is fired whenever a HTTP/2 stream is created.
+/// An event fired whenever an HTTP/2 stream is created.
 public struct NIOHTTP2StreamCreatedEvent: Sendable {
-    /// The ``HTTP2StreamID`` of the created stream.
+    /// The stream ID of the created stream.
     public let streamID: HTTP2StreamID
 
-    /// The initial local stream window size. May be nil if this stream may never have data sent on it.
+    /// The initial local stream window size, or nil if this stream can never send data.
     public let localInitialWindowSize: UInt32?
 
-    /// The initial remote stream window size. May be nil if this stream may never have data received on it.
+    /// The initial remote stream window size, or nil if this stream can never receive data.
     @available(*, deprecated, renamed: "remoteInitialWindowSize")
     public var remoteInitialWidowSize: UInt32? {
         self.remoteInitialWindowSize
     }
 
-    /// The initial remote stream window size. May be nil if this stream has never had data received on it.
+    /// The initial remote stream window size, or nil if this stream can never receive data.
     public let remoteInitialWindowSize: UInt32?
 
     public init(streamID: HTTP2StreamID, localInitialWindowSize: UInt32?, remoteInitialWindowSize: UInt32?) {
@@ -110,10 +112,10 @@ public struct NIOHTTP2StreamCreatedEvent: Sendable {
 
 extension NIOHTTP2StreamCreatedEvent: Hashable {}
 
-/// A ``NIOHTTP2BulkStreamWindowChangeEvent`` is fired whenever all of the remote flow control windows for a given stream have been changed.
+/// An event fired whenever all remote stream flow control windows change in bulk.
 ///
-/// This occurs when an `ACK` to a `SETTINGS` frame is received that changes the value of `SETTINGS_INITIAL_WINDOW_SIZE`. This is only fired
-/// when the local peer has changed its settings.
+/// Occurs when an `ACK` arrives for a local `SETTINGS` frame that changes
+/// `SETTINGS_INITIAL_WINDOW_SIZE`. Fires only when the local peer changes its settings.
 public struct NIOHTTP2BulkStreamWindowChangeEvent: Sendable {
     /// The change in the remote stream window sizes.
     public let delta: Int

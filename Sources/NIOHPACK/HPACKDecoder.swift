@@ -14,17 +14,13 @@
 
 import NIOCore
 
-/// An `HPACKDecoder` maintains its own dynamic header table and uses that to
-/// decode indexed HTTP headers, along with Huffman-encoded strings and
-/// HPACK-encoded integers.
+/// A decoder that maintains a dynamic header table to decode HPACK-encoded HTTP/2 headers.
 ///
-/// There are two pieces of shared state: the dynamic header table and an
-/// internal `ByteBuffer` used for decode operations. Each decode operation
-/// will update the header table as described in RFC 7541, appending and
-/// evicting items as described there.
+/// Decodes indexed headers, Huffman-encoded strings, and HPACK-encoded integers. Each decode
+/// operation updates the dynamic header table as specified in RFC 7541, appending and evicting
+/// entries as needed.
 ///
-/// - note: This type is not thread-safe. It is designed to be owned and operated
-/// by a single HTTP/2 stream, operating on a single NIO `EventLoop`.
+/// > Important: `HPACKDecoder` isn't thread-safe. Own and operate it on a single `EventLoop`.
 public struct HPACKDecoder: Sendable {
     public static var maxDynamicTableSize: Int {
         DynamicHeaderTable.defaultSize
@@ -80,11 +76,11 @@ public struct HPACKDecoder: Sendable {
         set { headerTable.maxDynamicTableLength = newValue }
     }
 
-    /// Creates a new decoder
+    /// Creates a decoder with the default maximum header list size.
     ///
     /// - Parameters:
-    ///   - allocator:  Allocator for headers view byte buffer (which is deprecated)
-    ///   - maxDynamicTableSize: Maximum allowed size of the dynamic header table.
+    ///   - allocator: The `ByteBufferAllocator` for internal storage (deprecated).
+    ///   - maxDynamicTableSize: The maximum allowed size of the dynamic header table.
     public init(allocator: ByteBufferAllocator, maxDynamicTableSize: Int = HPACKDecoder.maxDynamicTableSize) {
         self.init(
             allocator: allocator,
@@ -93,27 +89,26 @@ public struct HPACKDecoder: Sendable {
         )
     }
 
-    /// Creates a new decoder
+    /// Creates a decoder with an explicit maximum header list size.
     ///
     /// - Parameters:
-    ///   - allocator:  Allocator for headers view byte buffer (which is deprecated)
-    ///   - maxDynamicTableSize: Maximum allowed size of the dynamic header table.
-    ///   - maxHeaderListSize: Maximum allowed size of a decoded header list.
+    ///   - allocator: The `ByteBufferAllocator` for internal storage (deprecated).
+    ///   - maxDynamicTableSize: The maximum allowed size of the dynamic header table.
+    ///   - maxHeaderListSize: The maximum allowed size of a decoded header list.
     public init(allocator: ByteBufferAllocator, maxDynamicTableSize: Int, maxHeaderListSize: Int) {
         precondition(maxHeaderListSize > 0, "Max header list size must be positive!")
         self.headerTable = IndexedHeaderTable(allocator: allocator, maxDynamicTableSize: maxDynamicTableSize)
         self.maxHeaderListSize = maxHeaderListSize
     }
 
-    /// Reads HPACK encoded header data from a `ByteBuffer`.
+    /// Decodes HPACK-encoded header data from the specified byte buffer.
     ///
-    /// It is expected that the buffer cover only the bytes of the header list, i.e.
-    /// that this is in fact a slice containing only the payload bytes of a
-    /// `HEADERS` or `CONTINUATION` frame.
+    /// `buffer` must cover only the bytes of the header list --- that is, a slice containing only
+    /// the payload bytes of a `HEADERS` or `CONTINUATION` frame.
     ///
-    /// - Parameter buffer: A byte buffer containing the encoded header bytes.
-    /// - Returns: An array of (name, value) pairs.
-    /// - Throws: HpackDecoder.Error in the event of a decode failure.
+    /// - Parameter buffer: A `ByteBuffer` containing the encoded header bytes.
+    /// - Returns: An ``HPACKHeaders`` collection containing the decoded headers.
+    /// - Throws: An error from ``NIOHPACKErrors`` if decoding fails.
     public mutating func decodeHeaders(from buffer: inout ByteBuffer) throws -> HPACKHeaders {
         let readerIndex = buffer.readerIndex
 
