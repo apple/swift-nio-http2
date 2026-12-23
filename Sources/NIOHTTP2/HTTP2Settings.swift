@@ -103,6 +103,9 @@ public struct HTTP2Setting: Sendable {
     }
 
     /// The underlying 32-bit value of the setting.
+    ///
+    /// Stored internally as `UInt32` and exposed publicly as `Int` through ``value`` to avoid
+    /// explicitly sized integer types in public Swift APIs.
     internal var _value: UInt32
 
     /// Creates an HTTP/2 setting with the specified parameter and value.

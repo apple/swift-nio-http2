@@ -299,7 +299,7 @@ public struct HPACKEncoder {
         }
     }
 
-    /// Appends a non-indexed header that proxies are still allowed to rewrite.
+    /// Appends a header without adding it to the dynamic header table, while permitting proxy servers to override that non-indexing policy when forwarding.
     public mutating func appendNonIndexed(header: String, value: String) throws {
         guard case .encoding = self.state else {
             throw NIOHPACKErrors.EncoderNotStarted()

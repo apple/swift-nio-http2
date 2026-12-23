@@ -27,10 +27,10 @@ public enum NIOHPACKErrors: Sendable {
         public let availableIndex: Int
     }
 
-    /// An error indicating that a header block referenced a valueless entry in the static header table.
+    /// An error indicating that a header block referenced a valueless entry in the header tables.
     ///
     /// Occurs when an indexed header with no accompanying value points to an entry that has no value
-    /// of its own --- for example, one of the valueless entries in the static header table.
+    /// of its own — for example, one of the valueless entries in the static header table.
     public struct IndexedHeaderWithNoValue: NIOHPACKError {
         /// The offending index.
         public let index: Int

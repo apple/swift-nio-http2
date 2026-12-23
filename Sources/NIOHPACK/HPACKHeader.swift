@@ -137,7 +137,7 @@ public struct HPACKHeaders: ExpressibleByDictionaryLiteral, Sendable {
     /// block, this appends a new entry. Comparisons on header field names are case-insensitive.
     ///
     /// - Parameters:
-    ///   - name: The ASCII header field name. Use lowercase names for HTTP/2.
+    ///   - name: The header field name, which must be ASCII. Use lowercase names for HTTP/2.
     ///   - value: The header field value to add.
     ///   - indexing: The indexing and rewriting policy for this header.
     @inlinable
@@ -185,7 +185,7 @@ public struct HPACKHeaders: ExpressibleByDictionaryLiteral, Sendable {
     /// case-insensitive comparisons on the header field name.
     ///
     /// - Parameters:
-    ///   - name: The ASCII header field name. Use lowercase names for HTTP/2.
+    ///   - name: The header field name, which must be ASCII. Use lowercase names for HTTP/2.
     ///   - value: The header field value to set.
     ///   - indexing: The indexing and rewriting policy for this header.
     @inlinable
@@ -221,7 +221,8 @@ public struct HPACKHeaders: ExpressibleByDictionaryLiteral, Sendable {
     /// Retrieves the first value for the specified header field name in its original representation.
     ///
     /// Uses case-insensitive comparisons for the header field name without splitting
-    /// comma-separated values.
+    /// comma-separated values. To retrieve decomposed values, use
+    /// ``HPACKHeaders/subscript(canonicalForm:)``.
     ///
     /// - Parameter name: The header field name whose first value to retrieve.
     /// - Returns: The first value for the header field name, or `nil` if absent.
