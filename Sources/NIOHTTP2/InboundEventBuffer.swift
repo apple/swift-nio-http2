@@ -86,14 +86,6 @@ extension InboundEventBuffer: Sequence {
     }
 }
 
-/// Internal event fired down the pipeline to the legacy stream multiplexer
-/// when a connection WINDOW_UPDATE has been sent, so its inbound window
-/// manager can stop counting the increment as unsent credit. The multiplexer
-/// consumes it and does not forward it.
-internal struct ConnectionWindowUpdateSentEvent {
-    var inboundWindowSize: Int
-}
-
 // MARK:- CustomStringConvertible conformance
 extension InboundEventBuffer: CustomStringConvertible {
     var description: String {

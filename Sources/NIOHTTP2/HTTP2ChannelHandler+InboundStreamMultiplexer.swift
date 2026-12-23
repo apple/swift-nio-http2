@@ -221,8 +221,19 @@ extension LegacyInboundStreamMultiplexer: HTTP2InboundStreamMultiplexer {
     }
 
     func connectionWindowUpdateSent(inboundWindowSize: Int) {
-        self.context.fireUserInboundEventTriggered(
-            ConnectionWindowUpdateSentEvent(inboundWindowSize: inboundWindowSize)
-        )
+        // This notification is internal to the multiplexer: it must not be
+        // fired down the pipeline as a user event, where handlers sitting
+        // between the NIOHTTP2Handler and the multiplexer (or handlers in a
+        // pipeline with no multiplexer at all) would see it. Deliver it to
+        // the multiplexer directly instead. If there is no multiplexer,
+        // there is no inbound window manager to notify.
+        guard
+            let multiplexer = try? self.context.pipeline.syncOperations.handler(
+                type: HTTP2StreamMultiplexer.self
+            )
+        else {
+            return
+        }
+        multiplexer.connectionWindowUpdateSent(inboundWindowSize: inboundWindowSize)
     }
 }
