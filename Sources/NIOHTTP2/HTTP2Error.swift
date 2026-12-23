@@ -291,7 +291,7 @@ public enum NIOHTTP2Errors {
         PseudoHeaderAfterRegularHeader(name, file: file, line: line)
     }
 
-    /// Creates a ``UnknownPseudoHeader`` error with appropriate source context.
+    /// Creates an unknown pseudo-header error with appropriate source context.
     ///
     /// - Parameters:
     ///   - name: The name of the pseudo-header that ``NIOHTTP2`` doesn't recognize.
@@ -305,7 +305,7 @@ public enum NIOHTTP2Errors {
         UnknownPseudoHeader(name, file: file, line: line)
     }
 
-    /// Creates an ``UnsupportedPseudoHeader`` error with source context.
+    /// Creates an unsupported pseudo-header error with source context.
     ///
     /// - Parameters:
     ///   - name: The name of the pseudo-header that was not supported by ``NIOHTTP2``.
@@ -448,11 +448,11 @@ public enum NIOHTTP2Errors {
         InvalidHTTP2HeaderFieldValue(name: name, value: value, file: file, line: line)
     }
 
-    /// Creates a ``InvalidPseudoHeaderValue`` error with appropriate source context.
+    /// Creates an invalid pseudo-header value error with appropriate source context.
     ///
     /// - Parameters:
     ///   - name: The pseudo-header field name, for example `:path`.
-    ///   - value: The invalid pseudo-header field value
+    ///   - value: The invalid pseudo-header field value.
     ///   - file: Source file of the caller.
     ///   - line: Source line number of the caller.
     public static func invalidPseudoHeaderValue(
@@ -1986,7 +1986,8 @@ public enum NIOHTTP2Errors {
         }
     }
 
-    /// A request header block contains a content length header with a malformed value
+    /// A request header block contains a content length header with a malformed value.
+    ///
     /// For example, an unparsable string or an integer that can't be represented by an `Int`.
     public struct ContentLengthHeaderMalformedValue: NIOHTTP2Error, InvalidContentLengthError {
         private let file: String

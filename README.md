@@ -17,7 +17,7 @@ Like the rest of the SwiftNIO family, `swift-nio-http2` follows [SemVer 2.0.0](h
 
 ### SwiftNIO HTTP/2 1.x
 
-`swift-nio-http2` 1.x is a pure-Swift implementation of the HTTP/2 protocol for SwiftNIO. It's part of the SwiftNIO 2 family of repositories and depends only on [`swift-nio`](https://github.com/apple/swift-nio). As the latest version, it lives on the [`main`](https://github.com/apple/swift-nio-http2) branch.
+`swift-nio-http2` 1.x is a pure-Swift implementation of the HTTP/2 protocol for SwiftNIO. It's part of the SwiftNIO 2 family of repositories and depends on [`swift-nio`](https://github.com/apple/swift-nio) and [`swift-atomics`](https://github.com/apple/swift-atomics). As the latest version, it lives on the [`main`](https://github.com/apple/swift-nio-http2) branch.
 
 To depend on `swift-nio-http2`, add the following entry to `dependencies` in your `Package.swift`:
 

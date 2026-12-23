@@ -8,11 +8,7 @@ Add HTTP/2 support to SwiftNIO clients and servers.
 
 ``NIOHTTP2`` provides types that make working with HTTP/2 practical in SwiftNIO. The simplest way to start is to use the pipeline helpers to configure an HTTP/2 `ChannelPipeline`. For example, to configure an HTTP/2 server, use `Channel.configureHTTP2Pipeline`:
 
-```swift
-channel.configureHTTP2Pipeline(mode: .server) { streamChannel -> EventLoopFuture<Void> in
-    // This closure runs once for each new HTTP/2 stream on the connection.
-}
-```
+@Snippet(path: "swift-nio-http2/Snippets/HTTP2ServerPipeline", slice: "serverPipeline")
 
 HTTP/2 typically negotiates over a TLS handshake using ALPN. SwiftNIO supports several TLS implementations for this purpose. For example, using [`swift-nio-ssl`](https://github.com/apple/swift-nio-ssl):
 
@@ -21,10 +17,11 @@ var serverConfig = TLSConfiguration.makeServerConfiguration(certificateChain: ce
 serverConfig.applicationProtocols = NIOHTTP2SupportedALPNProtocols
 // Configure the SSL context shared by all SSL handlers.
 
-let sslContext = try! NIOSSLContext(configuration: serverConfig)
-channel.addHandler(NIOSSLServerHandler(context: sslContext).flatMap {
+let sslContext = try NIOSSLContext(configuration: serverConfig)
+channel.pipeline.addHandler(NIOSSLServerHandler(context: sslContext)).flatMap {
     channel.configureHTTP2Pipeline(mode: .server) { streamChannel -> EventLoopFuture<Void> in
         // This closure runs once for each new HTTP/2 stream on the connection.
+        streamChannel.eventLoop.makeSucceededVoidFuture()
     }
 }
 ```

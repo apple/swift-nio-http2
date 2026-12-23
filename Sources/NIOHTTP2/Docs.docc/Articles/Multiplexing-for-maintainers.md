@@ -24,7 +24,7 @@ Each child channel is wrapped in a `MultiplexerAbstractChannel`, which wraps an 
 
 ### Inline multiplexing
 
-_Inline_ multiplexing is the newer approach, implemented directly inside ``NIOHTTP2Handler`` through `NIOHTTP2Handler.InlineStreamMultiplexer`. It reduces multiplexing overhead by avoiding out-of-band user inbound events. Like the legacy multiplexer, it tracks open stream channels and propagates events to them directly.
+_Inline_ multiplexing is the newer approach, implemented directly inside ``NIOHTTP2Handler`` through `InlineStreamMultiplexer`. It reduces multiplexing overhead by avoiding out-of-band user inbound events. Like the legacy multiplexer, it tracks open stream channels and propagates events to them directly.
 
 ### How they fit together
 
@@ -45,6 +45,6 @@ Because ``NIOHTTP2Handler`` propagates events to `InboundStreamMultiplexer` and 
 - **``NIOHTTP2Handler/StreamMultiplexer``**: A `public` struct wrapping `HTTP2InboundStreamMultiplexer` to provide API for creating outbound streams.
 - **``HTTP2StreamMultiplexer``**: A `public` `ChannelHandler` for _legacy_ multiplexing that also lets you create outbound streams. Most of its implementation delegates to `HTTP2CommonInboundStreamMultiplexer`.
 - **`LegacyInboundStreamMultiplexer`**: An `internal` struct conforming to `HTTP2InboundStreamMultiplexer` that forwards events down the channel pipeline to ``HTTP2StreamMultiplexer`` (one of the two cases of `NIOHTTP2Handler.InboundStreamMultiplexer`).
-- **`HTTP2CommonInboundStreamMultiplexer`**: An `internal` struct that holds the set of open streams keyed by stream ID and propagates events to them.
+- **`HTTP2CommonInboundStreamMultiplexer`**: An `internal` class that holds the set of open streams keyed by stream ID and propagates events to them.
 - **`InlineStreamMultiplexer`**: An `internal` struct conforming to `HTTP2InboundStreamMultiplexer` that forwards events directly to `HTTP2CommonInboundStreamMultiplexer` (the second case of `NIOHTTP2Handler.InboundStreamMultiplexer`).
 - **`MultiplexerAbstractChannel`**: An `internal` enum with two cases wrapping an `HTTP2StreamChannel` for either ``HTTP2Frame`` or ``HTTP2Frame/FramePayload`` data.
