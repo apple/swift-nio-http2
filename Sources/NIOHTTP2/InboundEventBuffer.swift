@@ -42,6 +42,10 @@ class InboundEventBuffer {
         self.buffer.append(.initialStreamWindowChanged(event))
     }
 
+    func pendingConnectionWindowUpdateSent(inboundWindowSize: Int) {
+        self.buffer.append(.connectionWindowUpdateSent(inboundWindowSize: inboundWindowSize))
+    }
+
     /// Wraps user event types.
     ///
     /// This allows us to buffer and pass around the events without making use of an existential.
@@ -50,6 +54,8 @@ class InboundEventBuffer {
         case streamClosed(StreamClosedEvent)
         case streamWindowUpdated(NIOHTTP2WindowUpdatedEvent)
         case initialStreamWindowChanged(NIOHTTP2BulkStreamWindowChangeEvent)
+        /// Internal only, never fired as a user event.
+        case connectionWindowUpdateSent(inboundWindowSize: Int)
     }
 }
 

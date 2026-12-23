@@ -32,6 +32,12 @@ internal enum NIOHTTP2ConnectionStateChange: Hashable {
     /// A frame was sent or received that changes some flow control windows.
     case flowControlChange(FlowControlChange)
 
+    /// A connection WINDOW_UPDATE frame was sent. Internal only: this does
+    /// not fire a user event, it just tells the inbound window manager the
+    /// new connection window size so it can stop counting the increment as
+    /// unsent credit.
+    case connectionWindowUpdateSent(remoteConnectionWindowSize: Int)
+
     /// Multiple streams have been closed. This happens as a result of a GOAWAY frame
     /// being sent or received.
     case bulkStreamClosure(BulkStreamClosure)

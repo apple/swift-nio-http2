@@ -125,6 +125,16 @@ public final class HTTP2StreamMultiplexer: ChannelInboundHandler, ChannelOutboun
         context.fireErrorCaught(error)
     }
 
+    /// A connection WINDOW_UPDATE was sent, leaving the given inbound
+    /// connection window size. Internal only: this is delivered directly by
+    /// the `NIOHTTP2Handler`, not fired as a user event.
+    func connectionWindowUpdateSent(inboundWindowSize: Int) {
+        guard let context = self.context else {
+            return
+        }
+        self.newConnectionWindowSize(newSize: inboundWindowSize, context: context)
+    }
+
     private func newConnectionWindowSize(newSize: Int, context: ChannelHandlerContext) {
         guard let increment = self.commonStreamMultiplexer.newConnectionWindowSize(newSize) else {
             return

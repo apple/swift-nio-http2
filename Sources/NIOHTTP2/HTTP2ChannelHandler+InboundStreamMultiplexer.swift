@@ -33,6 +33,10 @@ internal protocol HTTP2InboundStreamMultiplexer {
 
     /// The initial stream window for all streams changed by the given amount.
     func initialStreamWindowChanged(event: NIOHTTP2BulkStreamWindowChangeEvent)
+
+    /// A connection WINDOW_UPDATE was sent, leaving the given inbound
+    /// connection window size. Internal only, not a user event.
+    func connectionWindowUpdateSent(inboundWindowSize: Int)
 }
 
 extension NIOHTTP2Handler {
@@ -95,6 +99,15 @@ extension NIOHTTP2Handler {
                 legacyInboundStreamMultiplexer.initialStreamWindowChanged(event: event)
             case .inline(let inlineStreamMultiplexer):
                 inlineStreamMultiplexer.initialStreamWindowChanged(event: event)
+            }
+        }
+
+        func connectionWindowUpdateSent(inboundWindowSize: Int) {
+            switch self {
+            case .legacy(let legacyInboundStreamMultiplexer):
+                legacyInboundStreamMultiplexer.connectionWindowUpdateSent(inboundWindowSize: inboundWindowSize)
+            case .inline(let inlineStreamMultiplexer):
+                inlineStreamMultiplexer.connectionWindowUpdateSent(inboundWindowSize: inboundWindowSize)
             }
         }
     }
@@ -205,5 +218,22 @@ extension LegacyInboundStreamMultiplexer: HTTP2InboundStreamMultiplexer {
 
     func initialStreamWindowChanged(event: NIOHTTP2BulkStreamWindowChangeEvent) {
         self.context.fireUserInboundEventTriggered(event)
+    }
+
+    func connectionWindowUpdateSent(inboundWindowSize: Int) {
+        // This notification is internal to the multiplexer: it must not be
+        // fired down the pipeline as a user event, where handlers sitting
+        // between the NIOHTTP2Handler and the multiplexer (or handlers in a
+        // pipeline with no multiplexer at all) would see it. Deliver it to
+        // the multiplexer directly instead. If there is no multiplexer,
+        // there is no inbound window manager to notify.
+        guard
+            let multiplexer = try? self.context.pipeline.syncOperations.handler(
+                type: HTTP2StreamMultiplexer.self
+            )
+        else {
+            return
+        }
+        multiplexer.connectionWindowUpdateSent(inboundWindowSize: inboundWindowSize)
     }
 }

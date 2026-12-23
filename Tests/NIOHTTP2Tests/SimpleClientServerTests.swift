@@ -220,6 +220,78 @@ class SimpleClientServerTests: XCTestCase {
     }
 
     @available(*, deprecated, message: "Deprecated so deprecated functionality can be tested without warnings")
+    func testBufferedWindowUpdatesDoNotOverGrantConnectionFlowControlCredit() throws {
+        // Regression test for https://github.com/apple/swift-nio-http2/issues/572,
+        // for the legacy stream multiplexer. A handler sitting between the
+        // NIOHTTP2Handler and the multiplexer must not see the internal
+        // connection-window-update-sent notification.
+        try self.basicHTTP2Connection { channel, streamID in
+            channel.eventLoop.makeSucceededFuture(())
+        }
+
+        let eventRecorder = UserInboundEventRecorderHandler()
+        let serverHandler = try self.serverChannel.pipeline.syncOperations.handler(type: NIOHTTP2Handler.self)
+        try self.serverChannel.pipeline.syncOperations.addHandler(eventRecorder, position: .after(serverHandler))
+
+        let headers = HPACKHeaders([
+            (":path", "/"), (":method", "POST"), (":scheme", "https"), (":authority", "localhost"),
+        ])
+
+        let childHandler = FrameRecorderHandler()
+        let childChannelPromise = self.clientChannel.eventLoop.makePromise(of: Channel.self)
+        self.clientChannel.pipeline.handler(type: HTTP2StreamMultiplexer.self).whenSuccess { multiplexer in
+            multiplexer.createStreamChannel(promise: childChannelPromise) { channel, streamID in
+                let headersFrame = HTTP2Frame(streamID: streamID, payload: .headers(.init(headers: headers)))
+                channel.write(headersFrame, promise: nil)
+                return channel.pipeline.addHandler(childHandler)
+            }
+        }
+        (self.clientChannel.eventLoop as! EmbeddedEventLoop).run()
+        let childChannel = try childChannelPromise.futureResult.wait()
+        self.interactInMemory(self.clientChannel, self.serverChannel)
+
+        // While the server channel isn't writable, the WINDOW_UPDATEs the server
+        // computes pile up in its control frame buffer, unsent.
+        self.serverChannel.isWritable = false
+        self.serverChannel.pipeline.fireChannelWritabilityChanged()
+
+        let data = ByteBuffer(repeating: 0, count: 16_000)
+        for _ in 0..<4 {
+            let dataFrame = HTTP2Frame(streamID: 1, payload: .data(.init(data: .byteBuffer(data))))
+            childChannel.writeAndFlush(dataFrame, promise: nil)
+            (self.clientChannel.eventLoop as! EmbeddedEventLoop).run()
+            self.interactInMemory(self.clientChannel, self.serverChannel)
+        }
+
+        self.serverChannel.isWritable = true
+        self.serverChannel.pipeline.fireChannelWritabilityChanged()
+        self.interactInMemory(self.clientChannel, self.serverChannel)
+
+        var connectionIncrements: [Int] = []
+        while let frame = try? self.clientChannel.readInbound(as: HTTP2Frame.self) {
+            guard case .windowUpdate(let increment) = frame.payload else {
+                XCTFail("Unexpected frame: \(frame)")
+                continue
+            }
+            XCTAssertEqual(frame.streamID, .rootStream)
+            connectionIncrements.append(increment)
+        }
+        XCTAssertEqual(connectionIncrements, [48000])
+
+        let expectedChildFrames = [HTTP2Frame(streamID: 1, payload: .windowUpdate(windowSizeIncrement: 48000))]
+        childHandler.receivedFrames.assertFramesMatch(expectedChildFrames)
+
+        // The internal notification must not leak to user handlers.
+        XCTAssertFalse(
+            eventRecorder.events.contains { String(describing: type(of: $0)) == "ConnectionWindowUpdateSentEvent" },
+            "internal event leaked to user handler: \(eventRecorder.events)"
+        )
+
+        XCTAssertNoThrow(try self.clientChannel.finish())
+        XCTAssertNoThrow(try self.serverChannel.finish())
+    }
+
+    @available(*, deprecated, message: "Deprecated so deprecated functionality can be tested without warnings")
     func testStreamMultiplexerAcknowledgesSettingsBasedFlowControlChanges() throws {
         // This test verifies that the stream multiplexer pays attention to notifications about settings changes to flow
         // control windows. It can't do that by *raising* the flow control window, as that information is duplicated in the
@@ -1033,5 +1105,17 @@ extension HTTP2FrameDecoder {
         }
 
         return frames
+    }
+}
+
+final class UserInboundEventRecorderHandler: ChannelInboundHandler {
+    typealias InboundIn = Any
+    typealias InboundOut = Any
+
+    var events: [Any] = []
+
+    func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+        self.events.append(event)
+        context.fireUserInboundEventTriggered(event)
     }
 }
