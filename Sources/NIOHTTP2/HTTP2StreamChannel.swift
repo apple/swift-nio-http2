@@ -64,8 +64,7 @@ private enum StreamChannelState {
     /// This is actually active: channelActive has been fired and the HTTP2Handler believes this stream exists.
     case active
 
-    /// We are closing from a state where channelActive had been fired. In practice this is only ever active, as
-    /// in localActive we transition directly to closed.
+    /// We are closing from a state where channelActive had been fired.
     case closing
 
     /// We're closing from a state where we have never fired channel active, but where the channel was on the network.
@@ -101,11 +100,11 @@ private enum StreamChannelState {
 
     mutating func beginClosing() {
         switch self {
-        case .active, .closing:
+        case .localActive, .active, .closing:
             self = .closing
         case .closingNeverActivated, .remoteActive:
             self = .closingNeverActivated
-        case .idle, .localActive:
+        case .idle:
             preconditionFailure("Idle streams immediately close")
         case .closed:
             preconditionFailure("Cannot begin closing while closed")
@@ -322,7 +321,7 @@ final class HTTP2StreamChannel: Channel, ChannelCore, @unchecked Sendable {
     internal func performActivation() {
         precondition(self.parent?.isActive ?? false, "Parent must be active to activate the child")
 
-        if self.state == .closed || self.state == .closingNeverActivated {
+        if self.state == .closed || self.state == .closing || self.state == .closingNeverActivated {
             // We're already closed, or we've been asked to close and are waiting for the network.
             // No need to activate in either case
             return
@@ -341,6 +340,11 @@ final class HTTP2StreamChannel: Channel, ChannelCore, @unchecked Sendable {
                 let resetFrame = HTTP2Frame(streamID: streamID, payload: .rstStream(.cancel))
                 self.parent?.writeAndFlush(resetFrame, promise: nil)
             }
+            return
+        }
+        if self.state == .closing {
+            // We were closed before the stream reached the network, and have already
+            // sent RST_STREAM for it. Nothing further to do.
             return
         }
         self.modifyingState { $0.networkActive() }
@@ -516,6 +520,13 @@ final class HTTP2StreamChannel: Channel, ChannelCore, @unchecked Sendable {
     /// An object that controls whether this channel should be writable.
     private var writabilityManager: StreamChannelFlowController
 
+    /// The number of writes handed to the parent before this stream reached the network
+    /// whose promises have not yet completed. While this is non-zero, frames may still be
+    /// buffered by the parent, so closing must reset the stream to drop them. A stream ID
+    /// alone does not imply this: IDs can be assigned before any frame is written, and
+    /// handed-off frames can be rejected before the stream is created.
+    private var outstandingWritesBeforeNetworkActivation: Int = 0
+
     public func register0(promise: EventLoopPromise<Void>?) {
         fatalError("not implemented \(#function)")
     }
@@ -622,11 +633,16 @@ final class HTTP2StreamChannel: Channel, ChannelCore, @unchecked Sendable {
         }
 
         switch self.state {
-        case .idle, .localActive, .closed:
+        case .idle, .closed:
             // The stream isn't open on the network, just go straight to closed cleanly.
             self.closedCleanly()
-        case .remoteActive, .active, .closing, .closingNeverActivated:
-            // In all of these states the stream is still on the network and we need to wait.
+        case .localActive where self.outstandingWritesBeforeNetworkActivation == 0:
+            // No frames are outstanding with the parent, so the stream isn't open
+            // on the network. Just go straight to closed cleanly.
+            self.closedCleanly()
+        case .localActive, .remoteActive, .active, .closing, .closingNeverActivated:
+            // In all of these states the stream is on the network, or its frames were
+            // handed to the parent and may be buffered there, and we need to wait.
             self.closedWhileOpen()
         }
     }
@@ -654,11 +670,24 @@ final class HTTP2StreamChannel: Channel, ChannelCore, @unchecked Sendable {
             return
         }
 
+        // A localActive stream has handed frames to the parent, but they may still be
+        // buffered there (for example by ConcurrentStreamBuffer) and never have reached
+        // the network.
+        let mayNotHaveReachedNetwork = self.state == .localActive
         self.modifyingState { $0.beginClosing() }
         // We should have a stream ID here, force-unwrap is safe.
         let resetFrame = HTTP2Frame(streamID: self.streamID!, payload: .rstStream(.cancel))
         self.receiveOutboundFrame(resetFrame, promise: nil)
         self.multiplexer.flushStream(self.streamID!)
+
+        if mayNotHaveReachedNetwork {
+            // If the frames were still buffered, the RST_STREAM was consumed by the
+            // buffer, which dropped them and failed their promises. No stream-closed
+            // notification will follow, so complete the close here. If the stream had
+            // already reached the network, that notification was delivered while writing
+            // the RST_STREAM above and the channel is already closed.
+            self.closedCleanly()
+        }
     }
 
     private func closedCleanly() {
@@ -801,7 +830,7 @@ extension HTTP2StreamChannel {
         }
 
         while self.pendingWrites.hasMark {
-            let (streamData, promise) = self.pendingWrites.removeFirst()
+            let (streamData, pendingPromise) = self.pendingWrites.removeFirst()
             let frame: HTTP2Frame
 
             switch streamData {
@@ -810,6 +839,24 @@ extension HTTP2StreamChannel {
             case .framePayload(let payload):
                 // This unwrap is okay: we just ensured that `self.streamID` was set above.
                 frame = HTTP2Frame(streamID: self.streamID!, payload: payload)
+            }
+
+            // Until the stream reaches the network, track handed-off writes so that
+            // closing the channel knows whether frames may still be buffered by the
+            // parent. Track through a promise on our own event loop, cascading to the
+            // user's promise if there is one, so the count is updated before any user
+            // callback can observe the completion and close the channel.
+            var promise = pendingPromise
+            if self.state == .localActive {
+                let trackingPromise = self.eventLoop.makePromise(of: Void.self)
+                self.outstandingWritesBeforeNetworkActivation += 1
+                trackingPromise.futureResult.whenComplete { _ in
+                    self.outstandingWritesBeforeNetworkActivation -= 1
+                }
+                if let pendingPromise = pendingPromise {
+                    trackingPromise.futureResult.cascade(to: pendingPromise)
+                }
+                promise = trackingPromise
             }
 
             self.receiveOutboundFrame(frame, promise: promise)
