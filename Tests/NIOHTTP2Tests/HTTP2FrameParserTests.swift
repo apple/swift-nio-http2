@@ -2135,6 +2135,36 @@ class HTTP2FrameParserTests: XCTestCase {
         self.assertEqualFrames(frame, expectedFrame)
     }
 
+    func testContinuationFrameExceedingMaxFrameSizeIsRejected() throws {
+        var decoder = HTTP2FrameDecoder(
+            allocator: self.allocator,
+            expectClientMagic: false,
+            maximumSequentialContinuationFrames: self.maximumSequentialContinuationFrames
+        )
+        decoder.headerDecoder.maxHeaderListSize = 65_536
+
+        let headersFrameBytes: [UInt8] = [
+            0x00, 0x00, 0x00,  // 3-byte payload length (0 bytes)
+            0x01,  // 1-byte frame type (HEADERS)
+            0x00,  // 1-byte flags (no END_HEADERS)
+            0x00, 0x00, 0x00, 0x01,  // 4-byte stream identifier
+        ]
+        decoder.append(bytes: self.byteBuffer(withBytes: headersFrameBytes))
+        XCTAssertNil(try decoder.nextFrame())
+
+        let continuationFrameBytes: [UInt8] = [
+            0x00, 0x40, 0x01,  // 3-byte payload length (16385 bytes > default 16384 maxFrameSize)
+            0x09,  // 1-byte frame type (CONTINUATION)
+            0x04,  // 1-byte flags (END_HEADERS)
+            0x00, 0x00, 0x00, 0x01,  // 4-byte stream identifier
+        ]
+        decoder.append(bytes: self.byteBuffer(withBytes: continuationFrameBytes))
+
+        XCTAssertThrowsError(try decoder.nextFrame()) { error in
+            XCTAssertEqual(error as? InternalError, InternalError.codecError(code: .frameSizeError))
+        }
+    }
+
     func testUnsolicitedContinuationFrame() throws {
         var headers = self.byteBuffer(withBytes: self.simpleHeadersEncoded)
 
