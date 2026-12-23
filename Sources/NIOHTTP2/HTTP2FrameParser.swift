@@ -644,6 +644,11 @@ struct HTTP2FrameDecoder {
                 return nil
             }
 
+            // Confirm that SETTINGS_MAX_FRAME_SIZE is respected.
+            guard header.length <= maxFrameSize else {
+                throw InternalError.codecError(code: .frameSizeError)
+            }
+
             // incoming frame: should be CONTINUATION
             guard header.type == .continuation else {
                 throw InternalError.codecError(code: .protocolError)
@@ -652,11 +657,6 @@ struct HTTP2FrameDecoder {
             // This must be for the stream we're buffering header block fragments for, or this is an error.
             guard header.streamID == self.header.streamID else {
                 throw InternalError.codecError(code: .protocolError)
-            }
-
-            // Confirm that SETTINGS_MAX_FRAME_SIZE is respected.
-            guard header.length <= maxFrameSize else {
-                throw InternalError.codecError(code: .frameSizeError)
             }
 
             // Check whether there is any possibility of this payload decompressing and fitting in max header list size.

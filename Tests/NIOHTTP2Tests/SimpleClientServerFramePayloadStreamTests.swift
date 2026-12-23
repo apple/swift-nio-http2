@@ -2437,6 +2437,50 @@ class SimpleClientServerFramePayloadStreamTests: XCTestCase {
         )
     }
 
+    func testForbidsContinuationFrameExceedingMaxFrameSize() throws {
+        try self.basicHTTP2Connection()
+
+        let headersFrame: [UInt8] = [
+            0x00, 0x00, 0x00,  // 3-byte payload length (0 bytes)
+            0x01,  // 1-byte frame type (HEADERS)
+            0x00,  // 1-byte flags (no END_HEADERS)
+            0x00, 0x00, 0x00, 0x03,  // 4-byte stream identifier
+        ]
+        let oversizedContinuationHeader: [UInt8] = [
+            0x00, 0x40, 0x01,  // 3-byte payload length (16385 bytes > default 16384 maxFrameSize)
+            0x09,  // 1-byte frame type (CONTINUATION)
+            0x04,  // 1-byte flags (END_HEADERS)
+            0x00, 0x00, 0x00, 0x03,  // 4-byte stream identifier
+        ]
+
+        var buffer = self.serverChannel.allocator.buffer(capacity: 18)
+        buffer.writeBytes(headersFrame)
+        buffer.writeBytes(oversizedContinuationHeader)
+
+        XCTAssertThrowsError(try self.serverChannel.writeInbound(buffer)) { error in
+            XCTAssertEqual(
+                error as? NIOHTTP2Errors.UnableToParseFrame,
+                NIOHTTP2Errors.unableToParseFrame()
+            )
+        }
+
+        guard
+            let responseFrame = try assertNoThrowWithValue(
+                self.serverChannel.readOutbound(as: ByteBuffer.self)
+            )
+        else {
+            XCTFail("Did not receive response frame")
+            return
+        }
+        XCTAssertNoThrow(try self.clientChannel.writeInbound(responseFrame))
+
+        try self.clientChannel.assertReceivedFrame().assertGoAwayFrame(
+            lastStreamID: .maxID,
+            errorCode: UInt32(HTTP2ErrorCode.frameSizeError.networkCode),
+            opaqueData: nil
+        )
+    }
+
     func testNoStreamWindowUpdateOnEndStreamFrameFromServer() throws {
         let maxFrameSize = (1 << 24) - 1  // Max value of SETTINGS_MAX_FRAME_SIZE is 2^24-1.
         let clientSettings = nioDefaultSettings + [HTTP2Setting(parameter: .maxFrameSize, value: maxFrameSize)]
