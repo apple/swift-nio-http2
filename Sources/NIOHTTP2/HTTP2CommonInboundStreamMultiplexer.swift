@@ -31,6 +31,9 @@ internal class HTTP2CommonInboundStreamMultiplexer {
 
     private var connectionFlowControlManager: InboundWindowManager
 
+    /// The current value of our SETTINGS_INITIAL_WINDOW_SIZE, as acknowledged by the remote peer.
+    private var initialStreamWindowSize = 65535
+
     private let mode: NIOHTTP2Handler.ParserMode
     @usableFromInline internal let _targetStreamWindowSize: Int
     @usableFromInline internal let _streamChannelOutboundBytesHighWatermark: Int
@@ -181,11 +184,13 @@ extension HTTP2CommonInboundStreamMultiplexer {
     }
 
     func initialStreamWindowChanged(event: NIOHTTP2BulkStreamWindowChangeEvent) {
+        self.initialStreamWindowSize += event.delta
+
         // Here we need to pull the channels out so we aren't holding the streams dict mutably. This is because it
         // will trigger an overlapping access violation if we do.
         let channels = self.streams.values
         for channel in channels {
-            channel.initialWindowSizeChanged(delta: event.delta)
+            channel.initialWindowSizeChanged(delta: event.delta, newInitialWindowSize: self.initialStreamWindowSize)
         }
     }
 }

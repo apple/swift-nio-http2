@@ -906,8 +906,11 @@ extension HTTP2StreamChannel {
         }
     }
 
-    func initialWindowSizeChanged(delta: Int) {
-        if let increment = self.windowManager.initialWindowSizeChanged(delta: delta) {
+    func initialWindowSizeChanged(delta: Int, newInitialWindowSize: Int) {
+        if let increment = self.windowManager.initialWindowSizeChanged(
+            delta: delta,
+            newInitialWindowSize: newInitialWindowSize
+        ) {
             // To receive from the network, it must be safe to force-unwrap here.
             let frame = HTTP2Frame(streamID: self.streamID!, payload: .windowUpdate(windowSizeIncrement: increment))
             self.receiveOutboundFrame(frame, promise: nil)

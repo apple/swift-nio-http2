@@ -821,4 +821,77 @@ class SimpleClientServerInlineStreamMultiplexerTests: XCTestCase {
         XCTAssertNoThrow(try self.clientChannel.finish())
         XCTAssertNoThrow(try self.serverChannel.finish())
     }
+
+    func testStreamOpenedBeforeSettingsAckWithSmallWindow() throws {
+        // The client announces a small initial window and uses the same stream target. A stream opened before the
+        // server's SETTINGS ACK must still emit WINDOW_UPDATE frames once the ACK shrinks its window.
+        let windowSize = 1024
+        let responseBody = ByteBuffer(repeating: 0x04, count: windowSize * 4)
+        let clientSettings = nioDefaultSettings + [HTTP2Setting(parameter: .initialWindowSize, value: windowSize)]
+
+        var clientConnectionConfig = NIOHTTP2Handler.ConnectionConfiguration()
+        clientConnectionConfig.initialSettings = clientSettings
+        var clientStreamConfig = NIOHTTP2Handler.StreamConfiguration()
+        clientStreamConfig.targetWindowSize = windowSize
+
+        let clientHandler = NIOHTTP2Handler(
+            mode: .client,
+            eventLoop: self.clientChannel.eventLoop,
+            connectionConfiguration: clientConnectionConfig,
+            streamConfiguration: clientStreamConfig,
+            inboundStreamInitializer: Self.defaultMultiplexerCallback
+        )
+        XCTAssertNoThrow(try self.clientChannel.pipeline.syncOperations.addHandler(clientHandler))
+        XCTAssertNoThrow(
+            try self.serverChannel.pipeline.syncOperations.addHandler(
+                NIOHTTP2Handler(
+                    mode: .server,
+                    eventLoop: self.serverChannel.eventLoop,
+                    inboundStreamInitializer: { channel in
+                        let headers = HTTP2Frame.FramePayload.headers(.init(headers: [":status": "200"]))
+                        channel.write(headers, promise: nil)
+                        let body = HTTP2Frame.FramePayload.data(
+                            .init(data: .byteBuffer(responseBody), endStream: true)
+                        )
+                        channel.writeAndFlush(body, promise: nil)
+                        return channel.eventLoop.makeSucceededVoidFuture()
+                    }
+                )
+            )
+        )
+
+        // Open the stream before connecting, so the request is sent right after the client's SETTINGS.
+        let childHandler = InboundFramePayloadRecorder()
+        let multiplexer = try clientHandler.multiplexer.wait()
+        multiplexer.createStreamChannel(promise: nil) { channel in
+            let headers: HPACKHeaders = [
+                ":path": "/", ":method": "GET", ":scheme": "https", ":authority": "localhost",
+            ]
+            channel.writeAndFlush(
+                HTTP2Frame.FramePayload.headers(.init(headers: headers, endStream: true)),
+                promise: nil
+            )
+            return channel.pipeline.addHandler(childHandler)
+        }
+        self.clientChannel.embeddedEventLoop.run()
+
+        try self.assertDoHandshake(
+            client: self.clientChannel,
+            server: self.serverChannel,
+            clientSettings: clientSettings
+        )
+
+        // The whole response must arrive, even though it's larger than the window.
+        var receivedBytes = 0
+        var receivedEndStream = false
+        for case .data(let data) in childHandler.receivedFrames {
+            receivedBytes += data.data.readableBytes
+            receivedEndStream = data.endStream
+        }
+        XCTAssertEqual(receivedBytes, responseBody.readableBytes)
+        XCTAssertTrue(receivedEndStream)
+
+        XCTAssertNoThrow(try self.clientChannel.finish())
+        XCTAssertNoThrow(try self.serverChannel.finish())
+    }
 }

@@ -157,8 +157,8 @@ extension MultiplexerAbstractChannel {
         self.baseChannel.receiveParentChannelReadComplete()
     }
 
-    func initialWindowSizeChanged(delta: Int) {
-        self.baseChannel.initialWindowSizeChanged(delta: delta)
+    func initialWindowSizeChanged(delta: Int, newInitialWindowSize: Int) {
+        self.baseChannel.initialWindowSizeChanged(delta: delta, newInitialWindowSize: newInitialWindowSize)
     }
 
     func receiveWindowUpdatedEvent(_ windowSize: Int) {
