@@ -17,6 +17,12 @@
 /// For now, this just aims to emit window update frames whenever the flow control window drops below a certain size. It's very naive.
 /// We'll worry about the rest of it later.
 struct InboundWindowManager {
+    /// The target size this window was created with.
+    private let configuredTargetWindowSize: Int32
+
+    /// The sum of all changes to SETTINGS_INITIAL_WINDOW_SIZE since this window was created.
+    private var initialWindowSizeDelta: Int = 0
+
     private var targetWindowSize: Int32
 
     /// The last window size we were told about. Used when we get changes to SETTINGS_INITIAL_WINDOW_SIZE.
@@ -32,6 +38,7 @@ struct InboundWindowManager {
         assert(targetSize <= HTTP2FlowControlWindow.maxSize)
         assert(targetSize >= 0)
 
+        self.configuredTargetWindowSize = targetSize
         self.targetWindowSize = targetSize
     }
 
@@ -43,8 +50,15 @@ struct InboundWindowManager {
         return self.calculateWindowIncrement(windowSize: newSize + self.bufferedBytes)
     }
 
-    mutating func initialWindowSizeChanged(delta: Int) -> Int? {
-        self.targetWindowSize += Int32(delta)
+    mutating func initialWindowSizeChanged(delta: Int, newInitialWindowSize: Int) -> Int? {
+        self.initialWindowSizeDelta += delta
+
+        // The target moves with the initial window size. If the configured target is smaller than the old initial
+        // window size, a large decrease could make the target tiny or negative, and we'd stop emitting window
+        // updates. Don't go below the configured target, or the new initial window size if that's smaller.
+        let shiftedTarget = Int(self.configuredTargetWindowSize) + self.initialWindowSizeDelta
+        let minimumTarget = min(Int(self.configuredTargetWindowSize), newInitialWindowSize)
+        self.targetWindowSize = Int32(min(max(shiftedTarget, minimumTarget), Int(HTTP2FlowControlWindow.maxSize)))
 
         if let lastWindowSize = self.lastWindowSize {
             // The delta applies to the current window size as well.

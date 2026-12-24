@@ -66,11 +66,35 @@ class InboundWindowManagerTests: XCTestCase {
         var windowManager = InboundWindowManager(targetSize: 10)
 
         // There's no lastWindow size, so no increment.
-        XCTAssertNil(windowManager.initialWindowSizeChanged(delta: 10))
+        XCTAssertNil(windowManager.initialWindowSizeChanged(delta: 10, newInitialWindowSize: 65545))
 
         windowManager.bufferedFrameReceived(size: 3)
         // adjusted size is 8 (new size 5, buffered 3) which is less than half the target (now 20).
         XCTAssertEqual(windowManager.newWindowSize(5), 12)
+    }
+
+    func testInitialWindowSizeDecreasedWithTargetBelowOldInitialWindowSize() {
+        var windowManager = InboundWindowManager(targetSize: 1024)
+        XCTAssertNil(windowManager.initialWindowSizeChanged(delta: 1024 - 65535, newInitialWindowSize: 1024))
+
+        // The target is still 1024.
+        XCTAssertNil(windowManager.newWindowSize(513))
+        XCTAssertEqual(windowManager.newWindowSize(512), 512)
+        XCTAssertEqual(windowManager.newWindowSize(0), 1024)
+
+        // The target follows the initial window size below its configured value.
+        XCTAssertEqual(windowManager.initialWindowSizeChanged(delta: -512, newInitialWindowSize: 512), 1024)
+        XCTAssertEqual(windowManager.newWindowSize(0), 512)
+
+        // Restoring the original initial window size restores the original target.
+        XCTAssertNil(windowManager.initialWindowSizeChanged(delta: 65535 - 512, newInitialWindowSize: 65535))
+        XCTAssertEqual(windowManager.newWindowSize(0), 1024)
+    }
+
+    func testInitialWindowSizeIncreasedWithMaxTarget() {
+        var windowManager = InboundWindowManager(targetSize: .max)
+        XCTAssertNil(windowManager.initialWindowSizeChanged(delta: 1, newInitialWindowSize: 65536))
+        XCTAssertEqual(windowManager.newWindowSize(0), Int(Int32.max))
     }
 
     func testWindowSizeWhenClosed() {
