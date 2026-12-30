@@ -2775,6 +2775,35 @@ class SimpleClientServerFramePayloadStreamTests: XCTestCase {
         XCTAssertNoThrow(try self.serverChannel.finish())
     }
 
+    func testManyResetsFromServerDoNotTripClientRateLimit() throws {
+        try self.basicHTTP2Connection()
+
+        let headers = HPACKHeaders([
+            (":path", "/"), (":method", "POST"), (":scheme", "https"), (":authority", "localhost"),
+        ])
+        let responseHeaders = HPACKHeaders([(":status", "200"), ("content-length", "0")])
+
+        for i in stride(from: 1, to: 802, by: 2) {
+            let streamID = HTTP2StreamID(i)
+            let reqFrame = HTTP2Frame(streamID: streamID, payload: .headers(.init(headers: headers)))
+            let respFrame = HTTP2Frame(
+                streamID: streamID,
+                payload: .headers(.init(headers: responseHeaders, endStream: true))
+            )
+            let rstFrame = HTTP2Frame(streamID: streamID, payload: .rstStream(.noError))
+
+            try self.assertFramesRoundTrip(frames: [reqFrame], sender: self.clientChannel, receiver: self.serverChannel)
+            try self.assertFramesRoundTrip(
+                frames: [respFrame, rstFrame],
+                sender: self.serverChannel,
+                receiver: self.clientChannel
+            )
+        }
+
+        XCTAssertNoThrow(try self.clientChannel.finish())
+        XCTAssertNoThrow(try self.serverChannel.finish())
+    }
+
     func testExtendedConnect() throws {
         // Begin by getting the connection up.
         try self.basicHTTP2Connection(serverSettings: [HTTP2Setting(parameter: .enableConnectProtocol, value: 1)])
