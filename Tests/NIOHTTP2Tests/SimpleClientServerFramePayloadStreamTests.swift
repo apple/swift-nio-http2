@@ -1354,7 +1354,10 @@ class SimpleClientServerFramePayloadStreamTests: XCTestCase {
         }
 
         XCTAssertNoThrow(try XCTAssertTrue(self.clientChannel.finish().isClean))
-        XCTAssertNoThrow(try XCTAssertTrue(self.serverChannel.finish().isClean))
+        XCTAssertFalse(self.serverChannel.isActive)
+        XCTAssertThrowsError(try self.serverChannel.finish()) { error in
+            XCTAssertEqual(error as? ChannelError, .alreadyClosed)
+        }
     }
 
     func testOpeningWindowsViaSettingsInitialWindowSize() throws {
@@ -1993,6 +1996,143 @@ class SimpleClientServerFramePayloadStreamTests: XCTestCase {
         )
 
         XCTAssertNoThrow(try self.clientChannel.finish())
+    }
+
+    func testServerClosesConnectionAfterConnectionErrorGoAway() throws {
+        try self.basicHTTP2Connection()
+
+        let headers = HPACKHeaders([
+            (":path", "/"), (":method", "POST"), (":scheme", "https"), (":authority", "localhost"),
+        ])
+        let streamID = HTTP2StreamID(1)
+        let headersFrame = HTTP2Frame(streamID: streamID, payload: .headers(.init(headers: headers, endStream: false)))
+        XCTAssertNoThrow(
+            try self.assertFramesRoundTrip(
+                frames: [headersFrame],
+                sender: self.clientChannel,
+                receiver: self.serverChannel
+            )
+        )
+
+        let emptyBuffer = self.clientChannel.allocator.buffer(capacity: 0)
+        let dataFrame = HTTP2Frame(
+            streamID: streamID,
+            payload: .data(.init(data: .byteBuffer(emptyBuffer), endStream: false))
+        )
+        XCTAssertNoThrow(
+            try self.assertFramesRoundTrip(
+                frames: [dataFrame],
+                sender: self.clientChannel,
+                receiver: self.serverChannel
+            )
+        )
+
+        self.clientChannel.writeAndFlush(dataFrame, promise: nil)
+        guard let bytes = try assertNoThrowWithValue(self.clientChannel.readOutbound(as: ByteBuffer.self)) else {
+            XCTFail("Did not write client bytes")
+            return
+        }
+        XCTAssertThrowsError(try self.serverChannel.writeInbound(bytes)) { error in
+            XCTAssertEqual(error as? NIOHTTP2Errors.ExcessiveEmptyDataFrames, NIOHTTP2Errors.excessiveEmptyDataFrames())
+        }
+
+        guard let serverBytes = try assertNoThrowWithValue(self.serverChannel.readOutbound(as: ByteBuffer.self)) else {
+            XCTFail("Did not write server bytes")
+            return
+        }
+        XCTAssertFalse(self.serverChannel.isActive)
+
+        XCTAssertNoThrow(try self.clientChannel.writeInbound(serverBytes))
+        guard let goaway = try assertNoThrowWithValue(self.clientChannel.readInbound(as: HTTP2Frame.self)) else {
+            XCTFail("Did not receive server GOAWAY frame")
+            return
+        }
+        goaway.assertGoAwayFrame(
+            lastStreamID: 0,
+            errorCode: UInt32(HTTP2ErrorCode.enhanceYourCalm.networkCode),
+            opaqueData: nil
+        )
+
+        XCTAssertNoThrow(try self.clientChannel.finish())
+        XCTAssertThrowsError(try self.serverChannel.finish()) { error in
+            XCTAssertEqual(error as? ChannelError, .alreadyClosed)
+        }
+    }
+
+    func testClientClosesConnectionAfterConnectionErrorGoAway() throws {
+        try self.basicHTTP2Connection()
+
+        let requestHeaders = HPACKHeaders([
+            (":path", "/"), (":method", "POST"), (":scheme", "https"), (":authority", "localhost"),
+        ])
+        let streamID = HTTP2StreamID(1)
+        let requestFrame = HTTP2Frame(
+            streamID: streamID,
+            payload: .headers(.init(headers: requestHeaders, endStream: false))
+        )
+        XCTAssertNoThrow(
+            try self.assertFramesRoundTrip(
+                frames: [requestFrame],
+                sender: self.clientChannel,
+                receiver: self.serverChannel
+            )
+        )
+
+        let responseFrame = HTTP2Frame(
+            streamID: streamID,
+            payload: .headers(.init(headers: HPACKHeaders([(":status", "200")]), endStream: false))
+        )
+        XCTAssertNoThrow(
+            try self.assertFramesRoundTrip(
+                frames: [responseFrame],
+                sender: self.serverChannel,
+                receiver: self.clientChannel
+            )
+        )
+
+        let emptyBuffer = self.serverChannel.allocator.buffer(capacity: 0)
+        let dataFrame = HTTP2Frame(
+            streamID: streamID,
+            payload: .data(.init(data: .byteBuffer(emptyBuffer), endStream: false))
+        )
+        XCTAssertNoThrow(
+            try self.assertFramesRoundTrip(
+                frames: [dataFrame],
+                sender: self.serverChannel,
+                receiver: self.clientChannel
+            )
+        )
+
+        self.serverChannel.writeAndFlush(dataFrame, promise: nil)
+        guard let bytes = try assertNoThrowWithValue(self.serverChannel.readOutbound(as: ByteBuffer.self)) else {
+            XCTFail("Did not write server bytes")
+            return
+        }
+        XCTAssertThrowsError(try self.clientChannel.writeInbound(bytes)) { error in
+            XCTAssertEqual(error as? NIOHTTP2Errors.ExcessiveEmptyDataFrames, NIOHTTP2Errors.excessiveEmptyDataFrames())
+        }
+
+        guard let clientBytes = try assertNoThrowWithValue(self.clientChannel.readOutbound(as: ByteBuffer.self)) else {
+            XCTFail("Did not write client bytes")
+            return
+        }
+        XCTAssertFalse(self.clientChannel.isActive)
+
+        XCTAssertNoThrow(try self.serverChannel.writeInbound(clientBytes))
+        guard let goaway = try assertNoThrowWithValue(self.serverChannel.readInbound(as: HTTP2Frame.self)) else {
+            XCTFail("Did not receive client GOAWAY frame")
+            return
+        }
+        goaway.assertGoAwayFrame(
+            lastStreamID: 0,
+            errorCode: UInt32(HTTP2ErrorCode.enhanceYourCalm.networkCode),
+            opaqueData: nil
+        )
+
+        XCTAssertThrowsError(try self.clientChannel.finish()) { error in
+            XCTAssertEqual(error as? ChannelError, .alreadyClosed)
+        }
+        XCTAssertNoThrow(try self.serverChannel.finish())
     }
 
     func testSequentialEmptyDataFramesLimitIsConfigurable() throws {
@@ -2772,7 +2912,10 @@ class SimpleClientServerFramePayloadStreamTests: XCTestCase {
         }
 
         XCTAssertNoThrow(try self.clientChannel.finish())
-        XCTAssertNoThrow(try self.serverChannel.finish())
+        XCTAssertFalse(self.serverChannel.isActive)
+        XCTAssertThrowsError(try self.serverChannel.finish()) { error in
+            XCTAssertEqual(error as? ChannelError, .alreadyClosed)
+        }
     }
 
     func testExtendedConnect() throws {

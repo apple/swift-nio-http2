@@ -848,8 +848,9 @@ extension NIOHTTP2Handler {
         reason: HTTP2ErrorCode,
         isMisbehavingPeer: Bool
     ) {
-        // A connection error brings the entire connection down. We attempt to write a GOAWAY frame, and then report this
-        // error. It's possible that we'll be unable to write the GOAWAY frame, but that also just logs the error.
+        // A connection error brings the entire connection down. We attempt to write a GOAWAY frame, report this error,
+        // and close the connection once the GOAWAY frame has been written (RFC 9113 § 5.4.1). It's possible that we'll be
+        // unable to write the GOAWAY frame, but that also just logs the error, and we close the connection anyway.
         // Because we don't know what data the user handled before we got this, we propose that they may have seen all of it.
         // The user may choose to fire a more specific error if they wish.
 
@@ -860,9 +861,13 @@ extension NIOHTTP2Handler {
             streamID: .rootStream,
             payload: .goAway(lastStreamID: streamID, errorCode: reason, opaqueData: nil)
         )
-        self.writeUnbufferedFrame(context: context, frame: goAwayFrame)
+        let goAwayWritten = context.eventLoop.makePromise(of: Void.self)
+        self.writeUnbufferedFrame(context: context, frame: goAwayFrame, promise: goAwayWritten)
         self.flushIfNecessary(context: context)
         context.fireErrorCaught(underlyingError)
+        goAwayWritten.futureResult.assumeIsolated().whenComplete { _ in
+            context.close(promise: nil)
+        }
     }
 
     /// A stream error was hit while receiving a frame.
@@ -959,7 +964,7 @@ extension NIOHTTP2Handler {
             streamID: .rootStream,
             payload: .settings(.settings(self.initialSettings))
         )
-        self.writeUnbufferedFrame(context: context, frame: initialSettingsFrame)
+        self.writeUnbufferedFrame(context: context, frame: initialSettingsFrame, promise: nil)
         self.flushIfNecessary(context: context)
     }
 
@@ -1009,9 +1014,13 @@ extension NIOHTTP2Handler {
     }
 
     /// Write a frame that is not allowed to be buffered. These are usually GOAWAY frames, which must be urgently emitted as the connection
-    /// is about to be lost. These frames may not have associated promises.
-    private func writeUnbufferedFrame(context: ChannelHandlerContext, frame: HTTP2Frame) {
-        self.processOutboundFrame(context: context, frame: frame, promise: nil)
+    /// is about to be lost. These frames may have an associated promise.
+    private func writeUnbufferedFrame(
+        context: ChannelHandlerContext,
+        frame: HTTP2Frame,
+        promise: EventLoopPromise<Void>?
+    ) {
+        self.processOutboundFrame(context: context, frame: frame, promise: promise)
     }
 
     private func processOutboundFrame(
