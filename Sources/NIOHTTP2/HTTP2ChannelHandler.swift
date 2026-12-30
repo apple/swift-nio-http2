@@ -890,7 +890,12 @@ extension NIOHTTP2Handler {
 
     private func processDoSRisk(_ frame: HTTP2Frame, result: inout StateMachineResultWithEffect) {
         do {
-            try self.denialOfServiceValidator.process(frame)
+            switch (self.mode, frame.payload) {
+            case (.client, .rstStream):
+                ()
+            default:
+                try self.denialOfServiceValidator.process(frame)
+            }
             switch result.result {
             case .streamError:
                 try self.denialOfServiceValidator.processStreamError()
