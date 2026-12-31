@@ -675,15 +675,15 @@ extension HTTPRequestHead {
         // Here we peek :scheme just to confirm it's there: we want the throw effect, but we don't care about the value.
         _ = try headers.peekPseudoHeader(name: ":scheme")
 
-        let authority = try headers.peekPseudoHeader(name: ":authority")
+        let authority = try headers.peekOptionalPseudoHeader(name: ":authority")
 
         // We do a manual implementation of HTTPHeaders(regularHeadersFrom:) here because we may
         // need to add an extra Host: and Transfer-Encoding: header here, and that can cause copies
-        // if we're unlucky. We need headers.count - 2 spaces: we remove :method, :path, :scheme,
-        // and :authority, but we may add in Host and Transfer-Encoding
+        // if we're unlucky. We need up to headers.count - 2 spaces: we remove :method, :path,
+        // :scheme, and (if present) :authority, and we may add in Host and Transfer-Encoding.
         var rawHeaders: [(String, String)] = []
         rawHeaders.reserveCapacity(headers.count - 2)
-        if !headers.contains(name: "host") {
+        if let authority = authority, !headers.contains(name: "host") {
             rawHeaders.append(("host", authority))
         }
         switch method {
@@ -768,8 +768,21 @@ extension HPACKHeaders {
     /// - parameter:
     ///   - name: The header name to find.
     /// - Returns: The value for this pseudo-header.
-    /// - throws: If there is no such header, or multiple.
+    /// - throws: If there is no such header, multiple, or if the value is invalid.
     internal func peekPseudoHeader(name: String) throws -> String {
+        guard let headerValue = try self.peekOptionalPseudoHeader(name: name) else {
+            throw NIOHTTP2Errors.missingPseudoHeader(name)
+        }
+        return headerValue
+    }
+
+    /// Grabs an optional pseudo-header from a header block. Does not remove it.
+    ///
+    /// - parameter:
+    ///   - name: The header name to find.
+    /// - Returns: The value for this pseudo-header, or `nil` if it is not present.
+    /// - throws: If there are multiple such headers, or if the value is invalid.
+    internal func peekOptionalPseudoHeader(name: String) throws -> String? {
         // This could be done with .lazy.filter.map but that generates way more ARC traffic.
         var headerValue: String? = nil
 
@@ -786,10 +799,9 @@ extension HPACKHeaders {
             if !Self.isValidPseudoHeaderValue(headerValue) {
                 throw NIOHTTP2Errors.invalidPseudoHeaderValue(name: name, value: headerValue)
             }
-            return headerValue
-        } else {
-            throw NIOHTTP2Errors.missingPseudoHeader(name)
         }
+
+        return headerValue
     }
 
     static func isValidPseudoHeaderValue(_ value: String) -> Bool {
