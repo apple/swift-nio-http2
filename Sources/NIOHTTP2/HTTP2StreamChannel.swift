@@ -72,6 +72,10 @@ private enum StreamChannelState {
     /// This means we need to send frames and wait for their side effects.
     case closingNeverActivated
 
+    /// The stream has been closed by the network, and we are delivering pending reads before finishing closing.
+    /// Outbound writes, flushes, and closes are suppressed in this state so they fail fast locally instead of reaching the parent channel.
+    case closingFromNetwork
+
     /// We're fully closed.
     case closed
 
@@ -81,7 +85,7 @@ private enum StreamChannelState {
             self = .localActive
         case .remoteActive:
             self = .active
-        case .localActive, .active, .closing, .closingNeverActivated, .closed:
+        case .localActive, .active, .closing, .closingNeverActivated, .closingFromNetwork, .closed:
             preconditionFailure("Became active from state \(self)")
         }
     }
@@ -94,7 +98,7 @@ private enum StreamChannelState {
             self = .active
         case .closed:
             preconditionFailure("Stream must be reset on network activation when closed")
-        case .remoteActive, .active, .closing, .closingNeverActivated:
+        case .remoteActive, .active, .closing, .closingNeverActivated, .closingFromNetwork:
             preconditionFailure("Cannot become network active twice, in state \(self)")
         }
     }
@@ -107,14 +111,23 @@ private enum StreamChannelState {
             self = .closingNeverActivated
         case .idle, .localActive:
             preconditionFailure("Idle streams immediately close")
-        case .closed:
-            preconditionFailure("Cannot begin closing while closed")
+        case .closingFromNetwork, .closed:
+            preconditionFailure("Cannot begin closing while \(self)")
+        }
+    }
+
+    mutating func beginClosingFromNetwork() {
+        switch self {
+        case .active, .closing, .localActive:
+            self = .closingFromNetwork
+        case .idle, .remoteActive, .closingNeverActivated, .closingFromNetwork, .closed:
+            preconditionFailure("Cannot begin closing from network in state \(self)")
         }
     }
 
     mutating func completeClosing() {
         switch self {
-        case .idle, .remoteActive, .closing, .closingNeverActivated, .active, .localActive:
+        case .idle, .remoteActive, .closing, .closingNeverActivated, .closingFromNetwork, .active, .localActive:
             self = .closed
         case .closed:
             preconditionFailure("Complete closing from \(self)")
@@ -313,6 +326,9 @@ final class HTTP2StreamChannel: Channel, ChannelCore, @unchecked Sendable {
         case .remoteActive, .active, .closing, .closingNeverActivated:
             // In all of these states the stream is still on the network and we may need to take action.
             self.closedWhileOpen()
+        case .closingFromNetwork:
+            // The stream is already closed on the network and is delivering pending reads before closing.
+            break
         }
 
         promise?.fail(error)
@@ -322,7 +338,7 @@ final class HTTP2StreamChannel: Channel, ChannelCore, @unchecked Sendable {
     internal func performActivation() {
         precondition(self.parent?.isActive ?? false, "Parent must be active to activate the child")
 
-        if self.state == .closed || self.state == .closingNeverActivated {
+        if self.state == .closed || self.state == .closingNeverActivated || self.state == .closingFromNetwork {
             // We're already closed, or we've been asked to close and are waiting for the network.
             // No need to activate in either case
             return
@@ -465,6 +481,7 @@ final class HTTP2StreamChannel: Channel, ChannelCore, @unchecked Sendable {
 
     private var _isActive: Bool {
         self.state == .active || self.state == .closing || self.state == .localActive
+            || self.state == .closingFromNetwork
     }
 
     public var isActive: Bool {
@@ -536,7 +553,7 @@ final class HTTP2StreamChannel: Channel, ChannelCore, @unchecked Sendable {
     }
 
     public func write0(_ data: NIOAny, promise userPromise: EventLoopPromise<Void>?) {
-        guard self.state != .closed else {
+        guard self.state != .closed && self.state != .closingFromNetwork else {
             userPromise?.fail(ChannelError._ioOnClosedChannel)
             return
         }
@@ -580,6 +597,10 @@ final class HTTP2StreamChannel: Channel, ChannelCore, @unchecked Sendable {
     }
 
     public func flush0() {
+        guard self.state != .closingFromNetwork else {
+            return
+        }
+
         self.pendingWrites.mark()
 
         if self._isActive {
@@ -588,6 +609,11 @@ final class HTTP2StreamChannel: Channel, ChannelCore, @unchecked Sendable {
     }
 
     public func read0() {
+        guard self.state != .closingFromNetwork else {
+            // We are already delivering all pending reads before closing the stream.
+            return
+        }
+
         if self.unsatisfiedRead {
             // We already have an unsatisfied read, let's do nothing.
             return
@@ -628,6 +654,10 @@ final class HTTP2StreamChannel: Channel, ChannelCore, @unchecked Sendable {
         case .remoteActive, .active, .closing, .closingNeverActivated:
             // In all of these states the stream is still on the network and we need to wait.
             self.closedWhileOpen()
+        case .closingFromNetwork:
+            // The stream is already closed on the network and is delivering pending reads.
+            // The close promise was saved above and will be fulfilled when closing completes.
+            break
         }
     }
 
@@ -648,7 +678,7 @@ final class HTTP2StreamChannel: Channel, ChannelCore, @unchecked Sendable {
     /// Will emit a RST_STREAM frame in order to close the stream. Note that this function does not
     /// directly close the stream: it waits until the stream closed notification is fired.
     private func closedWhileOpen() {
-        precondition(self.state != .closed)
+        precondition(self.state != .closed && self.state != .closingFromNetwork)
         guard self.state != .closing else {
             // If we're already closing, nothing to do here.
             return
@@ -833,7 +863,7 @@ extension HTTP2StreamChannel {
     /// - Parameters:
     ///   - frame: The `HTTP2Frame` received from the network.
     func receiveInboundFrame(_ frame: HTTP2Frame) {
-        guard self.state != .closed else {
+        guard self.state != .closed && self.state != .closingFromNetwork else {
             // Do nothing
             return
         }
@@ -862,13 +892,16 @@ extension HTTP2StreamChannel {
     ///   - frame: The `HTTP2Frame` to send to the network.
     ///   - promise: The promise associated with the frame write.
     private func receiveOutboundFrame(_ frame: HTTP2Frame, promise: EventLoopPromise<Void>?) {
-        guard self.state != .closed else {
+        switch self.state {
+        case .closed:
             let error = ChannelError._alreadyClosed
             promise?.fail(error)
             self.errorEncountered(error: error)
-            return
+        case .closingFromNetwork:
+            promise?.fail(ChannelError._ioOnClosedChannel)
+        case .idle, .remoteActive, .localActive, .active, .closing, .closingNeverActivated:
+            self.multiplexer.writeFrame(frame, promise: promise)
         }
-        self.multiplexer.writeFrame(frame, promise: promise)
     }
 
     /// Called when a stream closure is received from the network.
@@ -879,10 +912,15 @@ extension HTTP2StreamChannel {
         // Avoid emitting any WINDOW_UPDATE frames now that we're closed.
         self.windowManager.closed = true
 
+        guard self.state != .closed && self.state != .closingFromNetwork else {
+            return
+        }
+
         // The stream is closed, we should force forward all pending frames, even without
         // unsatisfied read, to ensure the handlers can see all frames before receiving
         // channelInactive.
         if self.pendingReads.count > 0 && self._isActive {
+            self.modifyingState { $0.beginClosingFromNetwork() }
             self.unsatisfiedRead = false
             self.deliverPendingReads()
         }
@@ -936,7 +974,7 @@ extension HTTP2StreamChannel {
         case .idle, .localActive:
             // Do nothing here.
             return
-        case .remoteActive, .active, .closing, .closingNeverActivated, .closed:
+        case .remoteActive, .active, .closing, .closingNeverActivated, .closingFromNetwork, .closed:
             self.flags.withLockedValue { $0.isWritable = localValue }
             self.pipeline.fireChannelWritabilityChanged()
         }

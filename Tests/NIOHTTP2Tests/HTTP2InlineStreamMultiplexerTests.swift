@@ -2501,6 +2501,460 @@ final class HTTP2InlineStreamMultiplexerTests: XCTestCase {
         XCTAssertNotNil(update, "Window update expected when window reaches half of target")
         XCTAssertEqual(update, connectionTargetWindowSize / 2)
     }
+
+    func testWritesDuringPendingReadsOnCleanCloseFailLocallyAndDoNotReachParent() throws {
+        let parentRecorder = OutboundWriteAndFlushRecorder<IOData>()
+        let parentErrors = ErrorRecorder()
+        let writePromiseBox = NIOLockedValueBox<EventLoopPromise<Void>?>(nil)
+        let activeStatesBox = NIOLockedValueBox<[Bool]>([])
+        let receivedPayloadsBox = NIOLockedValueBox<[HTTP2Frame.FramePayload]>([])
+        let inactiveCountBox = NIOLockedValueBox<Int>(0)
+        let readCompleteCountBox = NIOLockedValueBox<Int>(0)
+        let eventOrderBox = NIOLockedValueBox<[String]>([])
+        let readGate = ReadGateHandler()
+        let reactionBox = NIOLockedValueBox<EOFReactionHandler?>(nil)
+
+        let http2Handler = NIOHTTP2Handler(
+            mode: .client,
+            eventLoop: self.channel.eventLoop,
+            inboundStreamInitializer: { channel in
+                XCTFail("Server push is unexpected")
+                return channel.eventLoop.makeSucceededVoidFuture()
+            }
+        )
+        XCTAssertNoThrow(try self.channel.pipeline.syncOperations.addHandler(parentRecorder))
+        XCTAssertNoThrow(try self.channel.pipeline.syncOperations.addHandler(http2Handler))
+        XCTAssertNoThrow(try self.channel.pipeline.syncOperations.addHandler(parentErrors))
+        XCTAssertNoThrow(try connectionSetup(mode: .client))
+        XCTAssertEqual(try self.channel.readAllBuffers().count, 3)  // drain outbound magic, settings & ACK
+
+        let childChannelPromise = self.channel.eventLoop.makePromise(of: Channel.self)
+        let multiplexer = try http2Handler.multiplexer.wait()
+        multiplexer.createStreamChannel(promise: childChannelPromise) { channel in
+            channel.eventLoop.makeCompletedFuture {
+                let handler = EOFReactionHandler { context, payload, isFirst in
+                    receivedPayloadsBox.withLockedValue { $0.append(payload) }
+                    activeStatesBox.withLockedValue { $0.append(context.channel.isActive) }
+                    eventOrderBox.withLockedValue { $0.append("read") }
+                    if isFirst {
+                        let promise = context.eventLoop.makePromise(of: Void.self)
+                        writePromiseBox.withLockedValue { $0 = promise }
+                        let frame = HTTP2Frame.FramePayload.data(
+                            .init(data: .byteBuffer(ByteBuffer(string: "late")))
+                        )
+                        context.writeAndFlush(NIOAny(frame), promise: promise)
+                    }
+                } onReadComplete: { _ in
+                    readCompleteCountBox.withLockedValue { $0 += 1 }
+                    eventOrderBox.withLockedValue { $0.append("readComplete") }
+                } onInactive: { context in
+                    activeStatesBox.withLockedValue { $0.append(context.channel.isActive) }
+                    inactiveCountBox.withLockedValue { $0 += 1 }
+                    eventOrderBox.withLockedValue { $0.append("inactive") }
+                }
+                reactionBox.withLockedValue { $0 = handler }
+                try channel.pipeline.syncOperations.addHandler(readGate)
+                try channel.pipeline.syncOperations.addHandler(handler)
+            }
+        }
+        self.channel.embeddedEventLoop.run()
+
+        let childChannel = try childChannelPromise.futureResult.wait()
+        let streamID = HTTP2StreamID(1)
+        let requestHeaders = HPACKHeaders([
+            (":path", "/"), (":method", "GET"), (":scheme", "https"), (":authority", "localhost"),
+        ])
+        XCTAssertNoThrow(
+            try childChannel.writeAndFlush(
+                HTTP2Frame.FramePayload.headers(.init(headers: requestHeaders, endStream: true))
+            ).wait()
+        )
+        _ = try self.channel.decodedSentFrames()
+
+        // Receive response headers while reads are forwarded so the stream is active and the read completes.
+        let responseHeaders = HTTP2Frame(streamID: streamID, payload: .headers(.init(headers: [":status": "200"])))
+        XCTAssertNoThrow(try self.channel.writeInbound(responseHeaders.encode()))
+
+        // Consume the next auto-read by gating reads before delivering the two DATA frames.
+        readGate.forwardRead = false
+        let firstData = HTTP2Frame(
+            streamID: streamID,
+            payload: .data(.init(data: .byteBuffer(ByteBuffer(string: "first"))))
+        )
+        // Delivering firstData consumes the already-pending unsatisfiedRead; subsequent reads are gated.
+        XCTAssertNoThrow(try self.channel.writeInbound(firstData.encode()))
+
+        let preExistingWriteError = NIOLockedValueBox<Error?>(nil)
+        childChannel.write(HTTP2Frame.FramePayload.data(.init(data: .byteBuffer(ByteBuffer(string: "queued")))))
+            .whenFailure { error in
+                preExistingWriteError.withLockedValue { $0 = error }
+            }
+
+        parentRecorder.reset()
+        try XCTUnwrap(reactionBox.withLockedValue { $0 }).arm()
+
+        let secondData = HTTP2Frame(
+            streamID: streamID,
+            payload: .data(.init(data: .byteBuffer(ByteBuffer(string: "second"))))
+        )
+        let thirdData = HTTP2Frame(
+            streamID: streamID,
+            payload: .data(.init(data: .byteBuffer(ByteBuffer(string: "third")), endStream: true))
+        )
+        XCTAssertNoThrow(try self.channel.writeInbound(secondData.encode()))
+        XCTAssertNoThrow(try self.channel.writeInbound(thirdData.encode()))
+
+        let writePromise = try XCTUnwrap(writePromiseBox.withLockedValue { $0 })
+        XCTAssertThrowsError(try writePromise.futureResult.wait()) { error in
+            XCTAssertEqual(error as? ChannelError, .ioOnClosedChannel)
+        }
+        XCTAssertEqual(preExistingWriteError.withLockedValue { $0 } as? ChannelError, .eof)
+        XCTAssertEqual(parentRecorder.writeCount, 0)
+        XCTAssertEqual(parentRecorder.flushCount, 0)
+        XCTAssertTrue(parentErrors.errors.withLockedValue { $0.isEmpty })
+        XCTAssertEqual(receivedPayloadsBox.withLockedValue { $0.count }, 2)
+        XCTAssertEqual(readCompleteCountBox.withLockedValue { $0 }, 1)
+        XCTAssertEqual(inactiveCountBox.withLockedValue { $0 }, 1)
+        XCTAssertEqual(activeStatesBox.withLockedValue { $0 }, [true, true, false])
+        XCTAssertEqual(
+            eventOrderBox.withLockedValue { $0 },
+            ["read", "read", "readComplete", "inactive"]
+        )
+
+        XCTAssertNoThrow(try self.channel.finish())
+    }
+
+    func testWritesDuringPendingReadsOnErrorCloseFailLocallyAndPreserveStreamClosedError() throws {
+        let parentRecorder = OutboundWriteAndFlushRecorder<IOData>()
+        let parentErrors = ErrorRecorder()
+        let childErrors = ErrorRecorder()
+        let writePromiseBox = NIOLockedValueBox<EventLoopPromise<Void>?>(nil)
+        let receivedPayloadsBox = NIOLockedValueBox<[HTTP2Frame.FramePayload]>([])
+        let inactiveCountBox = NIOLockedValueBox<Int>(0)
+        let eventOrderBox = NIOLockedValueBox<[String]>([])
+        let readGate = ReadGateHandler()
+        let reactionBox = NIOLockedValueBox<EOFReactionHandler?>(nil)
+
+        let http2Handler = NIOHTTP2Handler(
+            mode: .client,
+            eventLoop: self.channel.eventLoop,
+            inboundStreamInitializer: { channel in
+                XCTFail("Server push is unexpected")
+                return channel.eventLoop.makeSucceededVoidFuture()
+            }
+        )
+        XCTAssertNoThrow(try self.channel.pipeline.syncOperations.addHandler(parentRecorder))
+        XCTAssertNoThrow(try self.channel.pipeline.syncOperations.addHandler(http2Handler))
+        XCTAssertNoThrow(try self.channel.pipeline.syncOperations.addHandler(parentErrors))
+        XCTAssertNoThrow(try connectionSetup(mode: .client))
+        XCTAssertEqual(try self.channel.readAllBuffers().count, 3)
+
+        let childChannelPromise = self.channel.eventLoop.makePromise(of: Channel.self)
+        let multiplexer = try http2Handler.multiplexer.wait()
+        multiplexer.createStreamChannel(promise: childChannelPromise) { channel in
+            channel.eventLoop.makeCompletedFuture {
+                let handler = EOFReactionHandler { context, payload, isFirst in
+                    receivedPayloadsBox.withLockedValue { $0.append(payload) }
+                    eventOrderBox.withLockedValue { $0.append("read") }
+                    if isFirst {
+                        let promise = context.eventLoop.makePromise(of: Void.self)
+                        writePromiseBox.withLockedValue { $0 = promise }
+                        let frame = HTTP2Frame.FramePayload.data(
+                            .init(data: .byteBuffer(ByteBuffer(string: "late")))
+                        )
+                        context.writeAndFlush(NIOAny(frame), promise: promise)
+                    }
+                } onReadComplete: { _ in
+                    eventOrderBox.withLockedValue { $0.append("readComplete") }
+                } onInactive: { _ in
+                    inactiveCountBox.withLockedValue { $0 += 1 }
+                    eventOrderBox.withLockedValue { $0.append("inactive") }
+                }
+                reactionBox.withLockedValue { $0 = handler }
+                try channel.pipeline.syncOperations.addHandler(readGate)
+                try channel.pipeline.syncOperations.addHandler(handler)
+                try channel.pipeline.syncOperations.addHandler(childErrors)
+            }
+        }
+        self.channel.embeddedEventLoop.run()
+
+        let childChannel = try childChannelPromise.futureResult.wait()
+        let streamID = HTTP2StreamID(1)
+        let requestHeaders = HPACKHeaders([
+            (":path", "/"), (":method", "POST"), (":scheme", "https"), (":authority", "localhost"),
+        ])
+        XCTAssertNoThrow(
+            try childChannel.writeAndFlush(
+                HTTP2Frame.FramePayload.headers(.init(headers: requestHeaders, endStream: false))
+            ).wait()
+        )
+        _ = try self.channel.decodedSentFrames()
+
+        let responseHeaders = HTTP2Frame(streamID: streamID, payload: .headers(.init(headers: [":status": "200"])))
+        XCTAssertNoThrow(try self.channel.writeInbound(responseHeaders.encode()))
+
+        readGate.forwardRead = false
+        let firstData = HTTP2Frame(
+            streamID: streamID,
+            payload: .data(.init(data: .byteBuffer(ByteBuffer(string: "first"))))
+        )
+        XCTAssertNoThrow(try self.channel.writeInbound(firstData.encode()))
+
+        let preExistingWriteError = NIOLockedValueBox<Error?>(nil)
+        childChannel.write(HTTP2Frame.FramePayload.data(.init(data: .byteBuffer(ByteBuffer(string: "queued")))))
+            .whenFailure { error in
+                preExistingWriteError.withLockedValue { $0 = error }
+            }
+
+        parentRecorder.reset()
+        try XCTUnwrap(reactionBox.withLockedValue { $0 }).arm()
+
+        let secondData = HTTP2Frame(
+            streamID: streamID,
+            payload: .data(.init(data: .byteBuffer(ByteBuffer(string: "second"))))
+        )
+        let thirdData = HTTP2Frame(
+            streamID: streamID,
+            payload: .data(.init(data: .byteBuffer(ByteBuffer(string: "third"))))
+        )
+        let rstStream = HTTP2Frame(streamID: streamID, payload: .rstStream(.cancel))
+        XCTAssertNoThrow(try self.channel.writeInbound(secondData.encode()))
+        XCTAssertNoThrow(try self.channel.writeInbound(thirdData.encode()))
+        XCTAssertNoThrow(try self.channel.writeInbound(rstStream.encode()))
+
+        let expectedError = NIOHTTP2Errors.streamClosed(streamID: streamID, errorCode: .cancel)
+        let writePromise = try XCTUnwrap(writePromiseBox.withLockedValue { $0 })
+        XCTAssertThrowsError(try writePromise.futureResult.wait()) { error in
+            XCTAssertEqual(error as? ChannelError, .ioOnClosedChannel)
+        }
+        XCTAssertEqual(preExistingWriteError.withLockedValue { $0 } as? NIOHTTP2Errors.StreamClosed, expectedError)
+        XCTAssertEqual(parentRecorder.writeCount, 0)
+        XCTAssertEqual(parentRecorder.flushCount, 0)
+        XCTAssertTrue(parentErrors.errors.withLockedValue { $0.isEmpty })
+        XCTAssertEqual(childErrors.errors.withLockedValue { $0.count }, 1)
+        XCTAssertEqual(childErrors.errors.withLockedValue { $0.first } as? NIOHTTP2Errors.StreamClosed, expectedError)
+        XCTAssertEqual(receivedPayloadsBox.withLockedValue { $0.count }, 3)
+        XCTAssertEqual(inactiveCountBox.withLockedValue { $0 }, 1)
+        XCTAssertEqual(
+            eventOrderBox.withLockedValue { $0 },
+            ["read", "read", "read", "readComplete", "inactive"]
+        )
+
+        XCTAssertNoThrow(try self.channel.finish())
+    }
+
+    func testCloseDuringPendingReadsOnCleanCloseDoesNotEmitRstStream() throws {
+        let parentRecorder = OutboundWriteAndFlushRecorder<IOData>()
+        let parentErrors = ErrorRecorder()
+        let closePromiseBox = NIOLockedValueBox<EventLoopPromise<Void>?>(nil)
+        let receivedPayloadsBox = NIOLockedValueBox<[HTTP2Frame.FramePayload]>([])
+        let inactiveCountBox = NIOLockedValueBox<Int>(0)
+        let readCompleteCountBox = NIOLockedValueBox<Int>(0)
+        let eventOrderBox = NIOLockedValueBox<[String]>([])
+        let readGate = ReadGateHandler()
+        let reactionBox = NIOLockedValueBox<EOFReactionHandler?>(nil)
+
+        let http2Handler = NIOHTTP2Handler(
+            mode: .client,
+            eventLoop: self.channel.eventLoop,
+            inboundStreamInitializer: { channel in
+                XCTFail("Server push is unexpected")
+                return channel.eventLoop.makeSucceededVoidFuture()
+            }
+        )
+        XCTAssertNoThrow(try self.channel.pipeline.syncOperations.addHandler(parentRecorder))
+        XCTAssertNoThrow(try self.channel.pipeline.syncOperations.addHandler(http2Handler))
+        XCTAssertNoThrow(try self.channel.pipeline.syncOperations.addHandler(parentErrors))
+        XCTAssertNoThrow(try connectionSetup(mode: .client))
+        XCTAssertEqual(try self.channel.readAllBuffers().count, 3)
+
+        let childChannelPromise = self.channel.eventLoop.makePromise(of: Channel.self)
+        let multiplexer = try http2Handler.multiplexer.wait()
+        multiplexer.createStreamChannel(promise: childChannelPromise) { channel in
+            channel.eventLoop.makeCompletedFuture {
+                let handler = EOFReactionHandler { context, payload, isFirst in
+                    receivedPayloadsBox.withLockedValue { $0.append(payload) }
+                    eventOrderBox.withLockedValue { $0.append("read") }
+                    if isFirst {
+                        let promise = context.eventLoop.makePromise(of: Void.self)
+                        closePromiseBox.withLockedValue { $0 = promise }
+                        context.close(promise: promise)
+                        context.read()
+                    }
+                } onReadComplete: { _ in
+                    readCompleteCountBox.withLockedValue { $0 += 1 }
+                    eventOrderBox.withLockedValue { $0.append("readComplete") }
+                } onInactive: { _ in
+                    inactiveCountBox.withLockedValue { $0 += 1 }
+                    eventOrderBox.withLockedValue { $0.append("inactive") }
+                }
+                reactionBox.withLockedValue { $0 = handler }
+                try channel.pipeline.syncOperations.addHandler(readGate)
+                try channel.pipeline.syncOperations.addHandler(handler)
+            }
+        }
+        self.channel.embeddedEventLoop.run()
+
+        let childChannel = try childChannelPromise.futureResult.wait()
+        let streamID = HTTP2StreamID(1)
+        let requestHeaders = HPACKHeaders([
+            (":path", "/"), (":method", "GET"), (":scheme", "https"), (":authority", "localhost"),
+        ])
+        XCTAssertNoThrow(
+            try childChannel.writeAndFlush(
+                HTTP2Frame.FramePayload.headers(.init(headers: requestHeaders, endStream: true))
+            ).wait()
+        )
+        _ = try self.channel.decodedSentFrames()
+
+        let responseHeaders = HTTP2Frame(streamID: streamID, payload: .headers(.init(headers: [":status": "200"])))
+        XCTAssertNoThrow(try self.channel.writeInbound(responseHeaders.encode()))
+
+        readGate.forwardRead = false
+        let firstData = HTTP2Frame(
+            streamID: streamID,
+            payload: .data(.init(data: .byteBuffer(ByteBuffer(string: "first"))))
+        )
+        XCTAssertNoThrow(try self.channel.writeInbound(firstData.encode()))
+
+        parentRecorder.reset()
+        try XCTUnwrap(reactionBox.withLockedValue { $0 }).arm()
+
+        let secondData = HTTP2Frame(
+            streamID: streamID,
+            payload: .data(.init(data: .byteBuffer(ByteBuffer(string: "second"))))
+        )
+        let thirdData = HTTP2Frame(
+            streamID: streamID,
+            payload: .data(.init(data: .byteBuffer(ByteBuffer(string: "third")), endStream: true))
+        )
+        XCTAssertNoThrow(try self.channel.writeInbound(secondData.encode()))
+        XCTAssertNoThrow(try self.channel.writeInbound(thirdData.encode()))
+
+        let closePromise = try XCTUnwrap(closePromiseBox.withLockedValue { $0 })
+        XCTAssertNoThrow(try closePromise.futureResult.wait())
+        XCTAssertEqual(parentRecorder.writeCount, 0)
+        XCTAssertEqual(parentRecorder.flushCount, 0)
+        XCTAssertTrue(parentErrors.errors.withLockedValue { $0.isEmpty })
+        XCTAssertEqual(receivedPayloadsBox.withLockedValue { $0.count }, 2)
+        XCTAssertEqual(readCompleteCountBox.withLockedValue { $0 }, 1)
+        XCTAssertEqual(inactiveCountBox.withLockedValue { $0 }, 1)
+        XCTAssertEqual(
+            eventOrderBox.withLockedValue { $0 },
+            ["read", "read", "readComplete", "inactive"]
+        )
+
+        XCTAssertNoThrow(try self.channel.finish())
+    }
+
+    func testCloseDuringPendingReadsOnErrorCloseDoesNotEmitRstStream() throws {
+        let parentRecorder = OutboundWriteAndFlushRecorder<IOData>()
+        let parentErrors = ErrorRecorder()
+        let childErrors = ErrorRecorder()
+        let closePromiseBox = NIOLockedValueBox<EventLoopPromise<Void>?>(nil)
+        let receivedPayloadsBox = NIOLockedValueBox<[HTTP2Frame.FramePayload]>([])
+        let inactiveCountBox = NIOLockedValueBox<Int>(0)
+        let eventOrderBox = NIOLockedValueBox<[String]>([])
+        let readGate = ReadGateHandler()
+        let reactionBox = NIOLockedValueBox<EOFReactionHandler?>(nil)
+
+        let http2Handler = NIOHTTP2Handler(
+            mode: .client,
+            eventLoop: self.channel.eventLoop,
+            inboundStreamInitializer: { channel in
+                XCTFail("Server push is unexpected")
+                return channel.eventLoop.makeSucceededVoidFuture()
+            }
+        )
+        XCTAssertNoThrow(try self.channel.pipeline.syncOperations.addHandler(parentRecorder))
+        XCTAssertNoThrow(try self.channel.pipeline.syncOperations.addHandler(http2Handler))
+        XCTAssertNoThrow(try self.channel.pipeline.syncOperations.addHandler(parentErrors))
+        XCTAssertNoThrow(try connectionSetup(mode: .client))
+        XCTAssertEqual(try self.channel.readAllBuffers().count, 3)
+
+        let childChannelPromise = self.channel.eventLoop.makePromise(of: Channel.self)
+        let multiplexer = try http2Handler.multiplexer.wait()
+        multiplexer.createStreamChannel(promise: childChannelPromise) { channel in
+            channel.eventLoop.makeCompletedFuture {
+                let handler = EOFReactionHandler { context, payload, isFirst in
+                    receivedPayloadsBox.withLockedValue { $0.append(payload) }
+                    eventOrderBox.withLockedValue { $0.append("read") }
+                    if isFirst {
+                        let promise = context.eventLoop.makePromise(of: Void.self)
+                        closePromiseBox.withLockedValue { $0 = promise }
+                        context.close(promise: promise)
+                    }
+                } onReadComplete: { _ in
+                    eventOrderBox.withLockedValue { $0.append("readComplete") }
+                } onInactive: { _ in
+                    inactiveCountBox.withLockedValue { $0 += 1 }
+                    eventOrderBox.withLockedValue { $0.append("inactive") }
+                }
+                reactionBox.withLockedValue { $0 = handler }
+                try channel.pipeline.syncOperations.addHandler(readGate)
+                try channel.pipeline.syncOperations.addHandler(handler)
+                try channel.pipeline.syncOperations.addHandler(childErrors)
+            }
+        }
+        self.channel.embeddedEventLoop.run()
+
+        let childChannel = try childChannelPromise.futureResult.wait()
+        let streamID = HTTP2StreamID(1)
+        let requestHeaders = HPACKHeaders([
+            (":path", "/"), (":method", "POST"), (":scheme", "https"), (":authority", "localhost"),
+        ])
+        XCTAssertNoThrow(
+            try childChannel.writeAndFlush(
+                HTTP2Frame.FramePayload.headers(.init(headers: requestHeaders, endStream: false))
+            ).wait()
+        )
+        _ = try self.channel.decodedSentFrames()
+
+        let responseHeaders = HTTP2Frame(streamID: streamID, payload: .headers(.init(headers: [":status": "200"])))
+        XCTAssertNoThrow(try self.channel.writeInbound(responseHeaders.encode()))
+
+        readGate.forwardRead = false
+        let firstData = HTTP2Frame(
+            streamID: streamID,
+            payload: .data(.init(data: .byteBuffer(ByteBuffer(string: "first"))))
+        )
+        XCTAssertNoThrow(try self.channel.writeInbound(firstData.encode()))
+
+        parentRecorder.reset()
+        try XCTUnwrap(reactionBox.withLockedValue { $0 }).arm()
+
+        let secondData = HTTP2Frame(
+            streamID: streamID,
+            payload: .data(.init(data: .byteBuffer(ByteBuffer(string: "second"))))
+        )
+        let thirdData = HTTP2Frame(
+            streamID: streamID,
+            payload: .data(.init(data: .byteBuffer(ByteBuffer(string: "third"))))
+        )
+        let rstStream = HTTP2Frame(streamID: streamID, payload: .rstStream(.cancel))
+        XCTAssertNoThrow(try self.channel.writeInbound(secondData.encode()))
+        XCTAssertNoThrow(try self.channel.writeInbound(thirdData.encode()))
+        XCTAssertNoThrow(try self.channel.writeInbound(rstStream.encode()))
+
+        let expectedError = NIOHTTP2Errors.streamClosed(streamID: streamID, errorCode: .cancel)
+        let closePromise = try XCTUnwrap(closePromiseBox.withLockedValue { $0 })
+        XCTAssertThrowsError(try closePromise.futureResult.wait()) { error in
+            XCTAssertEqual(error as? NIOHTTP2Errors.StreamClosed, expectedError)
+        }
+        XCTAssertEqual(parentRecorder.writeCount, 0)
+        XCTAssertEqual(parentRecorder.flushCount, 0)
+        XCTAssertTrue(parentErrors.errors.withLockedValue { $0.isEmpty })
+        XCTAssertEqual(childErrors.errors.withLockedValue { $0.count }, 1)
+        XCTAssertEqual(childErrors.errors.withLockedValue { $0.first } as? NIOHTTP2Errors.StreamClosed, expectedError)
+        XCTAssertEqual(receivedPayloadsBox.withLockedValue { $0.count }, 3)
+        XCTAssertEqual(inactiveCountBox.withLockedValue { $0 }, 1)
+        XCTAssertEqual(
+            eventOrderBox.withLockedValue { $0 },
+            ["read", "read", "read", "readComplete", "inactive"]
+        )
+
+        XCTAssertNoThrow(try self.channel.finish())
+    }
 }
 
 private final class ReadAndFrameConsumer: ChannelInboundHandler, ChannelOutboundHandler {
