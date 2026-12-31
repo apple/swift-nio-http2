@@ -739,23 +739,103 @@ final class HTTP2ToHTTP1CodecTests: XCTestCase {
             try self.channel.pipeline.syncOperations.addHandler(HTTP2ToHTTP1ServerCodec(streamID: streamID))
         )
 
-        // A basic request.
+        // A basic request without :authority and without host.
         let requestHeaders = HPACKHeaders([
             (":method", "GET"), (":scheme", "https"), (":path", "/post"), ("other", "header"),
         ])
-        XCTAssertThrowsError(
+        XCTAssertNoThrow(
             try self.channel.writeInbound(
-                HTTP2Frame(streamID: streamID, payload: .headers(.init(headers: requestHeaders)))
+                HTTP2Frame(streamID: streamID, payload: .headers(.init(headers: requestHeaders, endStream: true)))
             )
-        ) { error in
-            XCTAssertEqual(
-                error as? NIOHTTP2Errors.MissingPseudoHeader,
-                NIOHTTP2Errors.MissingPseudoHeader(":authority")
-            )
-        }
+        )
 
-        // We already know there's an error here.
-        _ = try? self.channel.finish()
+        var expectedRequestHead = HTTPRequestHead(version: HTTPVersion(major: 2, minor: 0), method: .GET, uri: "/post")
+        expectedRequestHead.headers.add(name: "other", value: "header")
+        self.channel.assertReceivedServerRequestPart(.head(expectedRequestHead))
+        self.channel.assertReceivedServerRequestPart(.end(nil))
+
+        XCTAssertNoThrow(try self.channel.finish())
+    }
+
+    @available(*, deprecated, message: "Deprecated so deprecated functionality can be tested without warnings")
+    func testReceiveRequestWithoutAuthorityWithHostHeader() throws {
+        let streamID = HTTP2StreamID(1)
+        XCTAssertNoThrow(
+            try self.channel.pipeline.syncOperations.addHandler(HTTP2ToHTTP1ServerCodec(streamID: streamID))
+        )
+
+        // A request without :authority but with a regular host header.
+        let requestHeaders = HPACKHeaders([
+            (":method", "GET"), (":scheme", "https"), (":path", "/post"), ("host", "example.org"), ("other", "header"),
+        ])
+        XCTAssertNoThrow(
+            try self.channel.writeInbound(
+                HTTP2Frame(streamID: streamID, payload: .headers(.init(headers: requestHeaders, endStream: true)))
+            )
+        )
+
+        var expectedRequestHead = HTTPRequestHead(version: HTTPVersion(major: 2, minor: 0), method: .GET, uri: "/post")
+        expectedRequestHead.headers.add(name: "host", value: "example.org")
+        expectedRequestHead.headers.add(name: "other", value: "header")
+        self.channel.assertReceivedServerRequestPart(.head(expectedRequestHead))
+        self.channel.assertReceivedServerRequestPart(.end(nil))
+
+        XCTAssertNoThrow(try self.channel.finish())
+    }
+
+    @available(*, deprecated, message: "Deprecated so deprecated functionality can be tested without warnings")
+    func testReceiveRequestWithAuthorityAndHostHeader() throws {
+        let streamID = HTTP2StreamID(1)
+        XCTAssertNoThrow(
+            try self.channel.pipeline.syncOperations.addHandler(HTTP2ToHTTP1ServerCodec(streamID: streamID))
+        )
+
+        // A request with both :authority and host header preserves host without duplicating it.
+        let requestHeaders = HPACKHeaders([
+            (":method", "GET"), (":scheme", "https"), (":path", "/post"), (":authority", "example.org"),
+            ("host", "example.com"), ("other", "header"),
+        ])
+        XCTAssertNoThrow(
+            try self.channel.writeInbound(
+                HTTP2Frame(streamID: streamID, payload: .headers(.init(headers: requestHeaders, endStream: true)))
+            )
+        )
+
+        var expectedRequestHead = HTTPRequestHead(version: HTTPVersion(major: 2, minor: 0), method: .GET, uri: "/post")
+        expectedRequestHead.headers.add(name: "host", value: "example.com")
+        expectedRequestHead.headers.add(name: "other", value: "header")
+        self.channel.assertReceivedServerRequestPart(.head(expectedRequestHead))
+        self.channel.assertReceivedServerRequestPart(.end(nil))
+
+        XCTAssertNoThrow(try self.channel.finish())
+    }
+
+    @available(*, deprecated, message: "Deprecated so deprecated functionality can be tested without warnings")
+    func testReceiveRequestWithInvalidAuthority() throws {
+        let streamID = HTTP2StreamID(1)
+        for invalidValue in ["example.org\r\nInjected: evil", "example.org evil.org"] {
+            let channel = EmbeddedChannel()
+            XCTAssertNoThrow(
+                try channel.pipeline.syncOperations.addHandler(HTTP2ToHTTP1ServerCodec(streamID: streamID))
+            )
+
+            let requestHeaders = HPACKHeaders([
+                (":path", "/post"), (":method", "GET"), (":scheme", "https"), (":authority", invalidValue),
+                ("other", "header"),
+            ])
+            XCTAssertThrowsError(
+                try channel.writeInbound(
+                    HTTP2Frame(streamID: streamID, payload: .headers(.init(headers: requestHeaders)))
+                )
+            ) { error in
+                XCTAssertEqual(
+                    error as? NIOHTTP2Errors.InvalidPseudoHeaderValue,
+                    NIOHTTP2Errors.invalidPseudoHeaderValue(name: ":authority", value: invalidValue)
+                )
+            }
+
+            _ = try? channel.finish()
+        }
     }
 
     @available(*, deprecated, message: "Deprecated so deprecated functionality can be tested without warnings")
