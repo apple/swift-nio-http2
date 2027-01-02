@@ -20,9 +20,10 @@ struct DOSHeuristics<DeadlineClock: NIODeadlineClock> {
     /// The number of "empty" (zero bytes of useful payload) DATA frames we've received since the
     /// last useful frame.
     ///
-    /// We reset this count each time we see END_STREAM, or a HEADERS frame, both of which we count
-    /// as doing useful work. We have a small budget for these because we want to tolerate buggy
-    /// implementations that occasionally emit empty DATA frames, but don't want to drown in them.
+    /// We reset this count each time we see a non-empty DATA frame, END_STREAM, or a HEADERS frame,
+    /// all of which we count as doing useful work. We have a small budget for these because we want
+    /// to tolerate buggy implementations that occasionally emit empty DATA frames, but don't want
+    /// to drown in them.
     private var receivedEmptyDataFrames: Int
 
     /// The maximum number of "empty" data frames we're willing to tolerate.
@@ -60,11 +61,9 @@ extension DOSHeuristics {
     mutating func process(_ frame: HTTP2Frame) throws {
         switch frame.payload {
         case .data(let payload):
-            if payload.data.readableBytes == 0 {
+            if payload.data.readableBytes == 0 && !payload.endStream {
                 self.receivedEmptyDataFrames += 1
-            }
-
-            if payload.endStream {
+            } else {
                 self.receivedEmptyDataFrames = 0
             }
         case .headers:

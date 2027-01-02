@@ -1995,6 +1995,64 @@ class SimpleClientServerFramePayloadStreamTests: XCTestCase {
         XCTAssertNoThrow(try self.clientChannel.finish())
     }
 
+    func testNonEmptyDataFramesResetSequentialEmptyDataFrameCount() throws {
+        try self.basicHTTP2Connection()
+
+        let requestHeaders = HPACKHeaders([
+            (":path", "/"), (":method", "GET"), (":scheme", "https"), (":authority", "localhost"),
+        ])
+        let responseHeaders = HPACKHeaders([(":status", "200")])
+
+        let streamID = HTTP2StreamID(1)
+        let requestFrame = HTTP2Frame(
+            streamID: streamID,
+            payload: .headers(.init(headers: requestHeaders, endStream: true))
+        )
+        let responseHeadersFrame = HTTP2Frame(
+            streamID: streamID,
+            payload: .headers(.init(headers: responseHeaders, endStream: false))
+        )
+        XCTAssertNoThrow(
+            try self.assertFramesRoundTrip(
+                frames: [requestFrame],
+                sender: self.clientChannel,
+                receiver: self.serverChannel
+            )
+        )
+        XCTAssertNoThrow(
+            try self.assertFramesRoundTrip(
+                frames: [responseHeadersFrame],
+                sender: self.serverChannel,
+                receiver: self.clientChannel
+            )
+        )
+
+        // Default maximumSequentialEmptyDataFrames is 1. Interleaving non-empty DATA frames
+        // with single empty DATA frames must not trip DoS protection.
+        let emptyBuffer = self.serverChannel.allocator.buffer(capacity: 0)
+        var nonEmptyBuffer = self.serverChannel.allocator.buffer(capacity: 100)
+        nonEmptyBuffer.writeRepeatingByte(0x41, count: 100)
+
+        let responseFrames: [HTTP2Frame] = [
+            HTTP2Frame(streamID: streamID, payload: .data(.init(data: .byteBuffer(nonEmptyBuffer), endStream: false))),
+            HTTP2Frame(streamID: streamID, payload: .data(.init(data: .byteBuffer(emptyBuffer), endStream: false))),
+            HTTP2Frame(streamID: streamID, payload: .data(.init(data: .byteBuffer(nonEmptyBuffer), endStream: false))),
+            HTTP2Frame(streamID: streamID, payload: .data(.init(data: .byteBuffer(emptyBuffer), endStream: false))),
+            HTTP2Frame(streamID: streamID, payload: .data(.init(data: .byteBuffer(nonEmptyBuffer), endStream: true))),
+        ]
+
+        XCTAssertNoThrow(
+            try self.assertFramesRoundTrip(
+                frames: responseFrames,
+                sender: self.serverChannel,
+                receiver: self.clientChannel
+            )
+        )
+
+        XCTAssertNoThrow(try self.clientChannel.finish())
+        XCTAssertNoThrow(try self.serverChannel.finish())
+    }
+
     func testSequentialEmptyDataFramesLimitIsConfigurable() throws {
         XCTAssertNoThrow(try self.clientChannel.pipeline.syncOperations.addHandler(NIOHTTP2Handler(mode: .client)))
         XCTAssertNoThrow(
